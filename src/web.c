@@ -1,0 +1,701 @@
+/*
+ * AnyACE-PS5-GH-DDR
+ * AnyACE-PS5-GH-DDR modifications: Copyright (C) 2026 radicalten
+ * Original AnyACE-PS5 and AnyPad-PS5 authors retain their respective credits.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+#include "web.h"
+#include "log.h"
+#include "util.h"
+
+#include <sys/socket.h>
+#include <sys/types.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#define WEB_CLIENTS     8
+#define REQ_MAX         8192
+#define T_REQUEST       3000    /* ms for a client to send its request */
+#define LOG_TAIL       24576
+
+extern const unsigned char web_page_html[];
+extern const unsigned int web_page_html_len;
+
+typedef struct {
+    int fd;
+    int local;                          /* the peer is on the local network */
+    long t_start;
+    int len;
+    char buf[REQ_MAX + 1];
+} client;
+
+struct web {
+    web_cfg cfg;
+    int fd;
+    client c[WEB_CLIENTS];
+};
+
+static int g_allow_any_peer;            /* tests only */
+
+/* ---- helpers ------------------------------------------------------------- */
+
+static void set_nonblock(int fd)
+{
+    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
+}
+
+/* Sends all of it, giving up on a client too slow to take it. */
+static void send_all(int fd, const char *p, size_t n)
+{
+    long deadline = now_ms() + 1000;
+
+    while (n > 0) {
+        ssize_t k = send(fd, p, n, 0);
+        if (k > 0) {
+            p += k;
+            n -= (size_t)k;
+        } else if (k < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && now_ms() < deadline) {
+            usleep(1000);
+        } else {
+            return;
+        }
+    }
+}
+
+static void respond(int fd, int code, const char *type, const char *body, size_t len)
+{
+    char head[256];
+    const char *msg = code == 200 ? "OK" : code == 400 ? "Bad Request" : code == 403 ? "Forbidden" : code == 404 ? "Not Found" : code == 409 ? "Conflict" : code == 429 ? "Too Many Requests" : "Error";
+    int n = snprintf(head, sizeof head,
+                     "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %u\r\n"
+                     "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n"
+                     "Connection: close\r\n\r\n",
+                     code, msg, type, (unsigned)len);
+    send_all(fd, head, (size_t)n);
+    send_all(fd, body, len);
+}
+
+static void respond_text(int fd, int code, const char *text)
+{
+    respond(fd, code, "application/json", text, strlen(text));
+}
+
+/* The value of a header, name compared without regard to case. */
+static int header(const char *req, const char *name, char *out, size_t max)
+{
+    size_t nl = strlen(name);
+    const char *p = strstr(req, "\r\n");
+
+    while (p && p[2] != '\r') {
+        const char *line = p + 2, *end = strstr(line, "\r\n");
+        if (!end) return 0;
+        if ((size_t)(end - line) > nl && line[nl] == ':' && strncasecmp(line, name, nl) == 0) {
+            const char *v = line + nl + 1;
+            size_t k = 0;
+            while (*v == ' ') v++;
+            while (v < end && k + 1 < max) out[k++] = *v++;
+            out[k] = '\0';
+            return 1;
+        }
+        p = end;
+    }
+    return 0;
+}
+
+/* A Host that is an IPv4 address (or localhost), with an optional port: not
+ * a name. A web page on the Internet cannot make a browser use one to reach
+ * the console (DNS rebinding hands the browser the console's address under
+ * the attacker's name, and the name is what arrives here). */
+static int host_is_literal(const char *h)
+{
+    unsigned a, b, c, d;
+    char tail;
+    int n;
+
+    if (strncmp(h, "localhost", 9) == 0 && (h[9] == '\0' || h[9] == ':')) return 1;
+    n = sscanf(h, "%3u.%3u.%3u.%3u%c", &a, &b, &c, &d, &tail);
+    if (n == 4) return a < 256 && b < 256 && c < 256 && d < 256;
+    return n == 5 && tail == ':' && a < 256 && b < 256 && c < 256 && d < 256;
+}
+
+/* Loopback or a private range: the page is for the local network only. */
+static int peer_is_local(const struct sockaddr_in *sin)
+{
+    uint32_t a = ntohl(sin->sin_addr.s_addr);
+
+    return (a >> 24) == 127 || (a >> 24) == 10 || (a >> 20) == 0xAC1 ||
+           (a >> 16) == 0xC0A8 || (a >> 16) == 0xA9FE;
+}
+
+static int parse_addr(const char *s, unsigned char a[6])
+{
+    unsigned v[6];
+    int i;
+
+    if (sscanf(s, "%2x:%2x:%2x:%2x:%2x:%2x", &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != 6)
+        return 0;
+    for (i = 0; i < 6; i++) a[5 - i] = (unsigned char)v[i];   /* shown MSB first */
+    return 1;
+}
+
+static void fmt_addr(char *out, const unsigned char *a)
+{
+    snprintf(out, 18, "%02X:%02X:%02X:%02X:%02X:%02X", a[5], a[4], a[3], a[2], a[1], a[0]);
+}
+
+/* ---- API --------------------------------------------------------------------- */
+
+#define FOUND_LIST_MAX 8                /* devices listed in the state */
+
+/* Copies `s` into out as JSON string content: quotes, backslashes and
+ * control characters are dropped, so nothing can break the document. */
+static void json_text(char *out, size_t max, const char *s)
+{
+    size_t n = 0;
+
+    for (; s && *s && n + 1 < max; s++)
+        if ((unsigned char)*s >= 0x20 && *s != '"' && *s != '\\') out[n++] = *s;
+    out[n] = '\0';
+}
+
+static void api_state(web_t *w, int fd)
+{
+    static const struct { uint32_t bit; const char *name; } names[] = {
+        { PAD_CROSS, "cross" }, { PAD_CIRCLE, "circle" }, { PAD_SQUARE, "square" },
+        { PAD_TRIANGLE, "triangle" }, { PAD_L1, "l1" }, { PAD_R1, "r1" }, { PAD_L2, "l2" },
+        { PAD_R2, "r2" }, { PAD_L3, "l3" }, { PAD_R3, "r3" }, { PAD_UP, "up" },
+        { PAD_DOWN, "down" }, { PAD_LEFT, "left" }, { PAD_RIGHT, "right" },
+        { PAD_OPTIONS, "options" }, { PAD_CREATE, "create" }, { PAD_PS, "ps" },
+        { PAD_TOUCHPAD, "touchpad" },
+    };
+    host_t *h = *w->cfg.host;
+    char out[8192], a[18];
+    size_t n = 0;
+    int i, first = 1;
+
+#define PUT(...) do { int k_ = snprintf(out + n, sizeof out - n, __VA_ARGS__); \
+                      if (k_ > 0) n += (size_t)k_ < sizeof out - n ? (size_t)k_ : sizeof out - n - 1; } while (0)
+
+    {
+        static const char *const bt[] = { "trying", "ok", "failed" };
+        char reason[200], combo[100];
+        uint32_t pb = 0;
+        int perr = 0, readable = w->cfg.physical ? w->cfg.physical(&pb, &perr) : 0;
+        int st = *w->cfg.bt_state;
+        size_t b;
+        int fb = 1;
+
+        int p1 = w->cfg.p1_slot ? w->cfg.p1_slot() : -1;
+
+        json_text(reason, sizeof reason, w->cfg.bt_reason);
+        json_text(combo, sizeof combo, w->cfg.combo_text);
+        PUT("{\"version\":\"%s\",\"running\":%s,\"pairing\":%d,\"bluetooth\":\"%s\","
+            "\"reason\":\"%s\",\"combo\":\"%s\",\"p1_slot\":%d,\"physical\":{\"readable\":%s,\"error\":\"%08x\",\"buttons\":[",
+            w->cfg.version, h ? "true" : "false", h ? host_pairing_left(h) : 0,
+            bt[st >= 0 && st <= 2 ? st : 0], reason, combo, p1 >= 0 ? p1 + 1 : 0,
+            readable ? "true" : "false", (unsigned)perr);
+        for (b = 0; readable && b < sizeof names / sizeof names[0]; b++)
+            if (pb & names[b].bit) {
+                PUT("%s\"%s\"", fb ? "" : ",", names[b].name);
+                fb = 0;
+            }
+        PUT("]},\"pads\":[");
+    }
+    for (i = 0; h && i < HOST_MAX_PADS; i++) {
+        pad_info info;
+        pad_state st;
+        size_t b;
+        int fb = 1;
+        long reports = 0, other = 0;
+        int rid = 0, rid_other = 0;
+        char name[sizeof info.name];
+        pad_state raw;
+        if (!host_pad_get(h, i, &info, &st)) continue;
+        fmt_addr(a, info.addr);
+        host_pad_stats(h, i, &reports, &rid, &other, &rid_other);
+        raw = st;
+        if (w->cfg.remap_apply) w->cfg.remap_apply(i, &st);
+        json_text(name, sizeof name, info.name);
+        PUT("%s{\"slot\":%d,\"profile\":\"%s\",\"name\":\"%s\",\"vid\":\"%04x\",\"pid\":\"%04x\",\"addr\":\"%s\","
+            "\"p1\":%s,\"vpad\":\"%s\",\"probe\":\"%s\",\"reports\":%ld,\"rid\":\"%02x\",\"other\":%ld,\"rid_other\":\"%02x\","
+            "\"battery\":%d,\"charging\":%s,\"lx\":%u,\"ly\":%u,\"rx\":%u,\"ry\":%u,\"l2\":%u,\"r2\":%u,"
+            "\"buttons\":[",
+            first ? "" : ",", i + 1, info.profile, name, info.vid, info.pid, a,
+            (w->cfg.slot_is_p1 && w->cfg.slot_is_p1(i)) ? "true" : "false",
+            w->cfg.vpad_state ? w->cfg.vpad_state(i) : "", w->cfg.probe_status ? w->cfg.probe_status(i) : "",
+            reports, rid, other, rid_other,
+            st.has_battery ? st.battery_pct : -1, st.charging ? "true" : "false",
+            st.lx, st.ly, st.rx, st.ry, st.l2, st.r2);
+        for (b = 0; b < sizeof names / sizeof names[0]; b++)
+            if (st.buttons & names[b].bit) {
+                PUT("%s\"%s\"", fb ? "" : ",", names[b].name);
+                fb = 0;
+            }
+        PUT("],\"raw\":[");
+        for (b = 0, fb = 1; b < sizeof names / sizeof names[0]; b++)
+            if (raw.buttons & names[b].bit) {
+                PUT("%s\"%s\"", fb ? "" : ",", names[b].name);
+                fb = 0;
+            }
+        PUT("]}");
+        first = 0;
+    }
+    for (i = 0; w->cfg.wired && i < WEB_MAX_SLOTS; i++) {
+        web_wired u;
+        pad_state raw;
+        size_t b;
+        int fb = 1;
+        if (!w->cfg.wired(i, &u)) break;
+        if (!u.live) continue;
+        raw = u.st;
+        if (w->cfg.remap_apply) w->cfg.remap_apply(u.slot, &u.st);
+        PUT("%s{\"slot\":%d,\"profile\":\"%s\",\"type\":\"%s\",\"vid\":\"%04x\",\"pid\":\"%04x\",\"addr\":\"%s\","
+            "\"usb\":true,\"p1\":%s,\"vpad\":\"%s\",\"probe\":\"%s\",\"reports\":%ld,\"rid\":\"20\","
+            "\"battery\":%d,\"charging\":%s,\"lx\":%u,\"ly\":%u,\"rx\":%u,\"ry\":%u,"
+            "\"l2\":%u,\"r2\":%u,\"buttons\":[",
+            first ? "" : ",", u.slot + 1, u.name[0] ? u.name : "Xbox (USB)",
+            u.type ? u.type : "", u.vid, u.pid, u.node,
+            (w->cfg.slot_is_p1 && w->cfg.slot_is_p1(u.slot)) ? "true" : "false",
+            w->cfg.vpad_state ? w->cfg.vpad_state(u.slot) : "", w->cfg.probe_status ? w->cfg.probe_status(u.slot) : "",
+            u.reports,
+            u.st.has_battery ? u.st.battery_pct : -1, u.st.charging ? "true" : "false",
+            u.st.lx, u.st.ly, u.st.rx, u.st.ry, u.st.l2, u.st.r2);
+        for (b = 0; b < sizeof names / sizeof names[0]; b++)
+            if (u.st.buttons & names[b].bit) {
+                PUT("%s\"%s\"", fb ? "" : ",", names[b].name);
+                fb = 0;
+            }
+        PUT("],\"raw\":[");
+        for (b = 0, fb = 1; b < sizeof names / sizeof names[0]; b++)
+            if (raw.buttons & names[b].bit) {
+                PUT("%s\"%s\"", fb ? "" : ",", names[b].name);
+                fb = 0;
+            }
+        PUT("]}");
+        first = 0;
+    }
+    PUT("],\"wired\":[");
+    first = 1;
+    for (i = 0; w->cfg.wired && i < WEB_MAX_SLOTS; i++) {
+        web_wired u;
+        if (!w->cfg.wired(i, &u)) break;
+        PUT("%s{\"node\":\"%s\",\"vid\":\"%04x\",\"pid\":\"%04x\",\"name\":\"%s\",\"kind\":\"%s\",\"slot\":%d,"
+            "\"state\":\"%s\",\"reports\":%ld,\"type\":\"%s\"}",
+            first ? "" : ",", u.node, u.vid, u.pid, u.name, u.kind ? u.kind : "", u.slot + 1, u.state, u.reports,
+            u.type ? u.type : "");
+        first = 0;
+    }
+    PUT("],\"paired\":[");
+    first = 1;
+    for (i = 0; h && i < host_paired_count(h); i++) {
+        host_paired_info p;
+        char name[sizeof p.name];
+        if (!host_paired_get(h, i, &p)) break;
+        fmt_addr(a, p.addr);
+        json_text(name, sizeof name, p.name);
+        PUT("%s{\"addr\":\"%s\",\"name\":\"%s\",\"vid\":\"%04x\",\"pid\":\"%04x\",\"le\":%s,\"connected\":%s}",
+            first ? "" : ",", a, name, p.vid, p.pid, p.le ? "true" : "false",
+            p.connected ? "true" : "false");
+        first = 0;
+    }
+    PUT("],\"found\":[");
+    first = 1;
+    for (i = 0; h && i < FOUND_LIST_MAX; i++) {
+        static const char *const block[] = { "", "dualsense", "console" };
+        host_found_info f;
+        char name[sizeof f.name];
+        if (!host_found_get(h, i, &f)) break;
+        fmt_addr(a, f.addr);
+        json_text(name, sizeof name, f.name);
+        PUT("%s{\"addr\":\"%s\",\"name\":\"%s\",\"le\":%s,\"rssi\":%d,\"pending\":%s,"
+            "\"block\":\"%s\",\"paired\":%s}",
+            first ? "" : ",", a, name, f.le ? "true" : "false", f.rssi,
+            f.name_pending ? "true" : "false",
+            block[f.block >= 0 && f.block <= 2 ? f.block : 0], f.paired ? "true" : "false");
+        first = 0;
+    }
+    PUT("],\"pick\":");
+    {
+        static const char *const state[] = { "", "checking", "pairing", "done", "failed" };
+        static const char *const why[] = { "", "no_answer", "collision", "dualsense", "failed", "refused" };
+        host_pick_info k;
+        char name[sizeof k.name];
+        if (h && host_pick_get(h, &k)) {
+            fmt_addr(a, k.addr);
+            json_text(name, sizeof name, k.name);
+            PUT("{\"addr\":\"%s\",\"name\":\"%s\",\"state\":\"%s\",\"why\":\"%s\",\"tries\":%d}",
+                a, name, state[k.state >= 0 && k.state <= 4 ? k.state : 0],
+                why[k.why >= 0 && k.why <= 5 ? k.why : 0], k.tries);
+        } else {
+            PUT("null");
+        }
+    }
+    PUT("}");
+#undef PUT
+    respond(fd, 200, "application/json", out, n);
+}
+
+/* The end of the log, as plain text with anything unprintable dropped. */
+static void api_log(web_t *w, int fd)
+{
+    char buf[LOG_TAIL];
+    FILE *f = fopen(w->cfg.log_path, "rb");
+    size_t n = 0, i;
+    long size;
+
+    if (!f) {
+        respond(fd, 200, "text/plain; charset=utf-8", "", 0);
+        return;
+    }
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    fseek(f, size > LOG_TAIL ? size - LOG_TAIL : 0, SEEK_SET);
+    n = fread(buf, 1, sizeof buf, f);
+    fclose(f);
+    for (i = 0; i < n; i++)
+        if ((unsigned char)buf[i] < 0x20 && buf[i] != '\n') buf[i] = ' ';
+    respond(fd, 200, "text/plain; charset=utf-8", buf, n);
+}
+
+static void handle(web_t *w, int fd, char *req)
+{
+    char method[8], path[1024], hostname[64], custom[8];
+    host_t *h = *w->cfg.host;
+
+    /* Preset URLs are short, but advanced axis remaps plus the optional
+     * family field must not be truncated by the old 256-byte target buffer. */
+    if (sscanf(req, "%7s %1023s", method, path) != 2) {
+        respond_text(fd, 400, "{\"error\":\"bad request\"}");
+        return;
+    }
+    if (!header(req, "Host", hostname, sizeof hostname) || !host_is_literal(hostname)) {
+        respond_text(fd, 400, "{\"error\":\"host\"}");
+        return;
+    }
+    if (strcmp(method, "GET") == 0 && (strcmp(path, "/") == 0 || strncmp(path, "/?", 2) == 0 ||
+                                       strncmp(path, "/index.html", 11) == 0)) {       /* any query ignored */
+        respond(fd, 200, "text/html; charset=utf-8", (const char *)web_page_html, web_page_html_len);
+        return;
+    }
+    if (strncmp(path, "/api/", 5) != 0) {
+        respond_text(fd, 404, "{\"error\":\"not found\"}");
+        return;
+    }
+
+    /* Anything that changes something must carry a header only this page
+     * sends: a browser will not add it to a request made by another site
+     * without asking us first, and we never agree. */
+    if (strcmp(method, "POST") == 0 &&
+        (!header(req, "X-AnyPad", custom, sizeof custom) || strcmp(custom, "1") != 0)) {
+        respond_text(fd, 403, "{\"error\":\"forbidden\"}");
+        return;
+    }
+    if (strcmp(method, "GET") == 0 && strcmp(path, "/api/state") == 0) {
+        api_state(w, fd);
+    } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/log") == 0) {
+        api_log(w, fd);
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/log/clear") == 0) {
+        /* Emptied in place: the logger appends, so it carries on after this. */
+        FILE *f = fopen(w->cfg.log_path, "w");
+        if (f) fclose(f);
+        log_line("log cleared from the page");
+        respond_text(fd, f ? 200 : 500, f ? "{\"ok\":true}" : "{\"error\":\"log\"}");
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/pair") == 0 && h) {
+        host_pair(h, 60);
+        log_line("web: pairing search started");
+        respond_text(fd, 200, "{\"ok\":true}");
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/pair?addr=", 15) == 0 && h) {
+        /* The user picked a found pad; force=1 after confirming a warning. */
+        unsigned char a[6];
+        int r, force = strstr(path + 15, "&force=1") != NULL;
+        if (!parse_addr(path + 15, a)) {
+            respond_text(fd, 400, "{\"error\":\"address\"}");
+        } else if ((r = host_pair_addr(h, a, force)) == HOST_PAIR_STARTED) {
+            respond_text(fd, 200, "{\"ok\":true}");
+        } else if (r == HOST_PAIR_BLOCKED) {
+            respond_text(fd, 409, "{\"error\":\"blocked\"}");
+        } else if (r == HOST_PAIR_BUSY) {
+            respond_text(fd, 409, "{\"error\":\"busy\"}");
+        } else {
+            respond_text(fd, 404, "{\"error\":\"not found\"}");
+        }
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/forget?addr=", 17) == 0 && h) {
+        unsigned char a[6];
+        if (!parse_addr(path + 17, a)) respond_text(fd, 400, "{\"error\":\"address\"}");
+        else if (!host_forget(h, a)) respond_text(fd, 404, "{\"error\":\"not paired\"}");
+        else respond_text(fd, 200, "{\"ok\":true}");
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/ps?slot=", 13) == 0) {
+        int n = atoi(path + 13);
+        if (n < 1 || n > WEB_MAX_SLOTS) respond_text(fd, 400, "{\"error\":\"slot\"}");
+        else if (!w->cfg.press_ps || !w->cfg.press_ps(n - 1)) respond_text(fd, 404, "{\"error\":\"no pad\"}");
+        else respond_text(fd, 200, "{\"ok\":true}");
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/disconnect?slot=", 21) == 0 && h) {
+        int n = atoi(path + 21);
+        if (n < 1 || n > HOST_MAX_PADS) respond_text(fd, 400, "{\"error\":\"slot\"}");
+        else if (!host_disconnect(h, n - 1)) respond_text(fd, 404, "{\"error\":\"no pad\"}");
+        else respond_text(fd, 200, "{\"ok\":true}");
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/probe?slot=", 16) == 0) {
+        int n = atoi(path + 16);
+        if (n < 1 || n > WEB_MAX_SLOTS) respond_text(fd, 400, "{\"error\":\"slot\"}");
+        else if (!w->cfg.probe || !w->cfg.probe(n - 1)) respond_text(fd, 404, "{\"error\":\"no pad or no such call\"}");
+        else respond_text(fd, 200, "{\"ok\":true}");
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/rumble?slot=", 17) == 0) {
+        int n = atoi(path + 17);
+        if (n < 1 || n > WEB_MAX_SLOTS) respond_text(fd, 400, "{\"error\":\"slot\"}");
+        else if (!w->cfg.rumble || !w->cfg.rumble(n - 1)) respond_text(fd, 404, "{\"error\":\"no pad\"}");
+        else respond_text(fd, 200, "{\"ok\":true}");
+    } else if (strcmp(method, "GET") == 0 && strcmp(path, "/api/settings") == 0) {
+        char body[2048];
+        if (!w->cfg.settings_get || !w->cfg.settings_get(body, sizeof body)) respond_text(fd, 404, "{\"error\":\"no settings\"}");
+        else respond_text(fd, 200, body);
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/settings?", 14) == 0) {
+        if (!w->cfg.settings_set || !w->cfg.settings_set(path + 14)) respond_text(fd, 400, "{\"error\":\"settings\"}");
+        else respond_text(fd, 200, "{\"ok\":true}");
+    } else if (strcmp(method, "GET") == 0 && strncmp(path, "/api/remap?slot=", 16) == 0) {
+        int n = atoi(path + 16), decoder = 0, startup_menu = 0;
+        char q[512], family[32], safe_family[64], body[1024];
+        if (n < 1 || n > WEB_MAX_SLOTS) respond_text(fd, 400, "{\"error\":\"slot\"}");
+        else if (!w->cfg.remap_get ||
+                 !w->cfg.remap_get(n - 1, q, sizeof q, family, sizeof family, &decoder,
+                                   &startup_menu))
+            respond_text(fd, 404, "{\"error\":\"no pad\"}");
+        else {
+            json_text(safe_family, sizeof safe_family, family);
+            snprintf(body, sizeof body,
+                     "{\"slot\":%d,\"map\":\"%s\",\"family\":\"%s\",\"decoder\":\"%s\",\"startup_menu\":%s}",
+                     n, q, safe_family, decoder == 1 ? "gc" : "",
+                     startup_menu ? "true" : "false");
+            respond_text(fd, 200, body);
+        }
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/remap?slot=", 16) == 0) {
+        /* ...&map=<one-line form>[&family=<id>][&decoder=gc|][&safe_menu=1].
+         * Omitting metadata preserves it for older API clients. safe_menu is
+         * an explicit persistent-preset intent, not permission to bypass the
+         * canonical-map/family checks in the firmware callback. */
+        int n = atoi(path + 16), decoder = -1, safe_menu = 0;
+        const char *m = strstr(path + 16, "&map=");
+        const char *f = m ? strstr(m + 5, "&family=") : NULL;
+        const char *d = m ? strstr(m + 5, "&decoder=") : NULL;
+        const char *s = m ? strstr(m + 5, "&safe_menu=") : NULL;
+        const char *map_end = m ? m + 5 + strlen(m + 5) : NULL;
+        char map[512], family[32];
+        size_t map_len;
+        if (f && map_end && f < map_end) map_end = f;
+        if (d && map_end && d < map_end) map_end = d;
+        if (s && map_end && s < map_end) map_end = s;
+        map_len = m ? (size_t)(map_end - (m + 5)) : 0;
+        if (n < 1 || n > WEB_MAX_SLOTS || !m || map_len >= sizeof map) {
+            respond_text(fd, 400, "{\"error\":\"slot\"}");
+        } else {
+            memcpy(map, m + 5, map_len);
+            map[map_len] = '\0';
+            family[0] = '\0';
+            if (f) {
+                const char *v = f + 8, *end = strchr(v, '&');
+                size_t family_len = end ? (size_t)(end - v) : strlen(v);
+                if (family_len >= sizeof family) {
+                    respond_text(fd, 400, "{\"error\":\"family\"}");
+                    return;
+                }
+                memcpy(family, v, family_len);
+                family[family_len] = '\0';
+            }
+            if (d) {
+                const char *v = d + 9, *end = strchr(v, '&');
+                size_t decoder_len = end ? (size_t)(end - v) : strlen(v);
+                if (decoder_len == 0) decoder = 0;
+                else if (decoder_len == 2 && strncmp(v, "gc", 2) == 0) decoder = 1;
+                else {
+                    respond_text(fd, 400, "{\"error\":\"decoder\"}");
+                    return;
+                }
+            }
+            if (s) {
+                const char *v = s + 11, *end = strchr(v, '&');
+                size_t safe_menu_len = end ? (size_t)(end - v) : strlen(v);
+                if (safe_menu_len == 1 && v[0] == '1') safe_menu = 1;
+                else if (safe_menu_len == 0 ||
+                         (safe_menu_len == 1 && v[0] == '0')) safe_menu = 0;
+                else {
+                    respond_text(fd, 400, "{\"error\":\"safe_menu\"}");
+                    return;
+                }
+            }
+            if (!w->cfg.remap_set ||
+                !w->cfg.remap_set(n - 1, map, f ? family : NULL, decoder, safe_menu))
+                respond_text(fd, 400, "{\"error\":\"map\"}");
+            else respond_text(fd, 200, "{\"ok\":true}");
+        }
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/p1?restore=1") == 0) {
+        char msg[200] = "", safe[200], body[320];
+        if (!w->cfg.restore_p1 || !w->cfg.restore_p1(msg, sizeof msg)) {
+            json_text(safe, sizeof safe, msg[0] ? msg : "cannot restore");
+            snprintf(body, sizeof body, "{\"ok\":false,\"error\":\"p1\",\"message\":\"%s\"}", safe);
+            respond_text(fd, 400, body);
+        } else {
+            json_text(safe, sizeof safe, msg);
+            snprintf(body, sizeof body, "{\"ok\":true,\"p1_slot\":0,\"message\":\"%s\"}", safe);
+            respond_text(fd, 200, body);
+        }
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/p1?slot=", 13) == 0) {
+        int n = atoi(path + 13), evict = strstr(path + 13, "&evict=1") != NULL, r;
+        char msg[200] = "", safe[200], body[340];
+        if (n < 1 || n > WEB_MAX_SLOTS) {
+            respond_text(fd, 400, "{\"ok\":false,\"error\":\"slot\"}");
+        } else if (!w->cfg.make_p1) {
+            respond_text(fd, 404, "{\"ok\":false,\"error\":\"unsupported\"}");
+        } else {
+            r = w->cfg.make_p1(n - 1, evict, msg, sizeof msg);
+            json_text(safe, sizeof safe, msg);
+            if (r == 1) {
+                snprintf(body, sizeof body, "{\"ok\":true,\"p1_slot\":%d,\"message\":\"%s\"}", n, safe);
+                respond_text(fd, 200, body);
+            } else if (r == -2) {
+                snprintf(body, sizeof body, "{\"ok\":false,\"need_user2\":true,\"message\":\"%s\"}", safe);
+                respond_text(fd, 409, body);
+            } else {
+                snprintf(body, sizeof body, "{\"ok\":false,\"error\":\"p1\",\"message\":\"%s\"}", safe);
+                respond_text(fd, 400, body);
+            }
+        }
+    } else if (strcmp(method, "POST") == 0 && strncmp(path, "/api/bind?slot=", 15) == 0) {
+        int n = atoi(path + 15), r;
+        if (n < 1 || n > WEB_MAX_SLOTS) respond_text(fd, 400, "{\"error\":\"slot\"}");
+        else if (!w->cfg.rebind || !(r = w->cfg.rebind(n - 1))) respond_text(fd, 404, "{\"error\":\"nothing to retry\"}");
+        else respond_text(fd, 200, r == 1 ? "{\"ok\":true,\"bound\":true}" : "{\"ok\":true,\"bound\":false}");
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/retry") == 0) {
+        if (*w->cfg.bt_state == WEB_BT_FAILED) {
+            log_line("web: Bluetooth retry requested");
+            *w->cfg.retry = 1;
+            respond_text(fd, 200, "{\"ok\":true}");
+        } else {
+            respond_text(fd, 400, "{\"error\":\"not failed\"}");
+        }
+    } else if (strcmp(method, "POST") == 0 && strcmp(path, "/api/stop") == 0) {
+        log_line("web: stop requested");
+        *w->cfg.stop = 1;
+        respond_text(fd, 200, "{\"ok\":true}");
+    } else {
+        respond_text(fd, 404, "{\"error\":\"not found\"}");
+    }
+}
+
+/* ---- serving ------------------------------------------------------------------- */
+
+web_t *web_start(const web_cfg *cfg, int port)
+{
+    struct sockaddr_in sin;
+    web_t *w;
+    int one = 1, i;
+
+    w = calloc(1, sizeof *w);
+    if (!w) return NULL;
+    w->cfg = *cfg;
+    for (i = 0; i < WEB_CLIENTS; i++) w->c[i].fd = -1;
+
+    w->fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (w->fd < 0) {
+        free(w);
+        return NULL;
+    }
+    setsockopt(w->fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    memset(&sin, 0, sizeof sin);
+    sin.sin_family = AF_INET;
+    sin.sin_port = htons((uint16_t)port);
+    sin.sin_addr.s_addr = htonl(INADDR_ANY);
+    if (bind(w->fd, (struct sockaddr *)&sin, sizeof sin) != 0 || listen(w->fd, 4) != 0) {
+        log_line("web: port %d not available (errno %d), no web page", port, errno);
+        close(w->fd);
+        free(w);
+        return NULL;
+    }
+    set_nonblock(w->fd);
+    log_line("web: listening on port %d", port);
+    return w;
+}
+
+void web_poll(web_t *w)
+{
+    long now = now_ms();
+    int i;
+
+    if (!w) return;
+    for (;;) {                          /* new connections */
+        struct sockaddr_in peer;
+        socklen_t plen = sizeof peer;
+        int fd = accept(w->fd, (struct sockaddr *)&peer, &plen), slot = -1;
+        if (fd < 0) break;
+        if (plen < sizeof peer || (!g_allow_any_peer && !peer_is_local(&peer))) {
+            close(fd);                  /* not from the local network */
+            continue;
+        }
+#ifdef SO_NOSIGPIPE
+        {
+            int one = 1;
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
+        }
+#endif
+        set_nonblock(fd);
+        for (i = 0; i < WEB_CLIENTS; i++) if (w->c[i].fd < 0) { slot = i; break; }
+        if (slot < 0) {
+            respond_text(fd, 429, "{\"error\":\"busy\"}");
+            close(fd);
+            continue;
+        }
+        w->c[slot].fd = fd;
+        w->c[slot].len = 0;
+        w->c[slot].t_start = now;
+    }
+
+    for (i = 0; i < WEB_CLIENTS; i++) {
+        client *c = &w->c[i];
+        ssize_t k;
+
+        if (c->fd < 0) continue;
+        k = recv(c->fd, c->buf + c->len, (size_t)(REQ_MAX - c->len), 0);
+        if (k > 0) c->len += (int)k;
+        c->buf[c->len] = '\0';
+
+        if (strstr(c->buf, "\r\n\r\n")) {
+            handle(w, c->fd, c->buf);
+        } else if (k == 0 || (k < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) {
+            /* the client went away */
+        } else if (c->len >= REQ_MAX) {
+            respond_text(c->fd, 400, "{\"error\":\"too large\"}");
+        } else if (now - c->t_start <= T_REQUEST) {
+            continue;                   /* still coming */
+        }
+        close(c->fd);
+        c->fd = -1;
+    }
+}
+
+void web_stop(web_t *w)
+{
+    int i;
+
+    if (!w) return;
+    for (i = 0; i < WEB_CLIENTS; i++) if (w->c[i].fd >= 0) close(w->c[i].fd);
+    close(w->fd);
+    free(w);
+}

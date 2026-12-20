@@ -1,0 +1,1676 @@
+<!doctype html>
+<!--
+ * AnyACE-PS5-GH-DDR
+ * AnyACE-PS5-GH-DDR modifications: Copyright (C) 2026 radicalten
+ * Original AnyACE-PS5 and AnyPad-PS5 authors retain their respective credits.              
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AnyACE</title>
+<style>
+/* AnyACE: a dark stage lit by the three console colours of the icon. Each
+   player slot carries the light bar colour AnyACE gives that pad. */
+:root {
+  --stage: #06080e; --panel: #0d111b; --raised: #141a28; --line: #1f2738;
+  --text: #eef2fa; --dim: #8892a6; --faint: #4a5368;
+  --p1: #2f7bff; --p2: #ff3d4d; --p3: #3bdb6b; --p4: #ff4fb8;
+  --accent: var(--p1); --bad: #ff5a5f; --warn-bg: rgba(255, 61, 77, .08);
+  --radius: 16px;
+  --display: "SF Pro Display", "Segoe UI Variable Display", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --body: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html { background: var(--stage); }
+body { margin: 0; min-height: 100vh; color: var(--text); font: 16px/1.5 var(--body);
+  background:
+    radial-gradient(60% 40% at 15% -5%, rgba(59, 219, 107, .10), transparent 70%),
+    radial-gradient(60% 40% at 85% -5%, rgba(255, 61, 77, .10), transparent 70%),
+    radial-gradient(70% 50% at 50% 0%, rgba(47, 123, 255, .16), transparent 70%),
+    var(--stage);
+  background-repeat: no-repeat; }
+
+/* ---- header ---- */
+header { display: flex; align-items: center; gap: 14px; max-width: 1080px; margin: 0 auto; padding: 22px 20px 6px; }
+.mark { display: flex; gap: 4px; }
+.mark i { width: 8px; height: 22px; border-radius: 4px; }
+.mark i:nth-child(1) { background: var(--p3); box-shadow: 0 0 12px var(--p3); }
+.mark i:nth-child(2) { background: var(--p1); box-shadow: 0 0 12px var(--p1); height: 28px; margin-top: -3px; }
+.mark i:nth-child(3) { background: var(--p2); box-shadow: 0 0 12px var(--p2); }
+h1 { margin: 0; font: 800 26px/1 var(--display); letter-spacing: -.02em; }
+#ver { color: var(--faint); font: 12px var(--mono); }
+#status { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--dim);
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px; background: rgba(13, 17, 27, .7); }
+#status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--faint); }
+#status.on { color: var(--text); }
+#status.on::before { background: var(--p3); box-shadow: 0 0 8px var(--p3); }
+#status.off::before { background: var(--bad); }
+
+main { max-width: 1080px; margin: 0 auto; padding: 14px 20px 48px; display: grid; gap: 18px; }
+section { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+h2 { margin: 0 0 4px; font: 700 20px/1.2 var(--display); letter-spacing: -.01em; }
+.sub { margin: 0; color: var(--dim); font-size: 14px; }
+.head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.count { color: var(--faint); font: 13px var(--mono); white-space: nowrap; }
+
+/* ---- buttons ---- */
+button { font: 600 15px var(--body); min-height: 44px; padding: 0 18px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--raised); color: var(--text);
+  transition: transform .12s ease, background-color .12s ease, border-color .12s ease; }
+button:hover:not(:disabled) { border-color: var(--faint); }
+button:active:not(:disabled) { transform: scale(.97); }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+button:disabled { opacity: .45; cursor: default; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover:not(:disabled) { background: #4a8dff; border-color: #4a8dff; }
+button.ps { background: rgba(47, 123, 255, .14); border-color: rgba(47, 123, 255, .5); color: #9cc0ff; }
+button.danger { background: transparent; border-color: rgba(255, 90, 95, .45); color: var(--bad); }
+button.ghost { background: transparent; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+
+/* ---- pairing: the search ring ---- */
+.pairing { display: grid; grid-template-columns: auto 1fr; gap: 22px; align-items: center; }
+.ring { position: relative; width: 116px; height: 116px; }
+.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring circle { fill: none; stroke-width: 7; }
+.ring .track { stroke: var(--line); }
+.ring .left { stroke: url(#tri); stroke-linecap: round; stroke-dasharray: 327; transition: stroke-dashoffset .9s linear; }
+.ring .num { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.ring .num b { font: 800 30px/1 var(--display); letter-spacing: -.03em; }
+.ring .num span { color: var(--dim); font-size: 11px; text-transform: uppercase; letter-spacing: .12em; margin-top: 4px; }
+.ring.idle .num b { font-size: 15px; font-weight: 700; color: var(--dim); letter-spacing: 0; }
+.ring.searching svg { filter: drop-shadow(0 0 10px rgba(47, 123, 255, .45)); }
+#pairinfo { margin: 6px 0 14px; color: var(--dim); font-size: 14px; }
+
+/* ---- found pads ---- */
+#found { list-style: none; margin: 18px 0 0; padding: 0; display: grid; gap: 8px; }
+#found li { display: flex; align-items: center; gap: 14px; padding: 12px 14px; border-radius: 12px;
+  background: var(--raised); border: 1px solid var(--line); }
+#found li.blocked { background: var(--warn-bg); border-color: rgba(255, 61, 77, .35); }
+#found .who { flex: 1; min-width: 0; }
+#found .name { font-weight: 650; overflow-wrap: anywhere; }
+#found .meta { color: var(--dim); font: 12px var(--mono); margin-top: 2px; }
+#found .warn { color: #ff9ea2; font-size: 13px; margin-top: 6px; }
+#found .waiting { color: var(--dim); font-size: 14px; padding: 10px 2px; background: none; border: 0; }
+#pick { margin: 14px 0 0; padding: 12px 14px; border-radius: 12px; font-size: 14px; border: 1px solid var(--line); background: var(--raised); }
+#pick[hidden] { display: none; }
+#pick.pairing { border-color: rgba(47, 123, 255, .5); }
+#pick.done { border-color: rgba(59, 219, 107, .5); }
+#pick.failed { border-color: rgba(255, 61, 77, .45); background: var(--warn-bg); }
+#pick b { display: block; margin-bottom: 2px; }
+#pick span { color: var(--dim); }
+.tag { display: inline-block; font: 600 10px/1 var(--body); letter-spacing: .08em; text-transform: uppercase;
+  padding: 4px 6px; margin-left: 8px; border-radius: 6px; background: var(--line); color: var(--dim); vertical-align: 2px; }
+.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; margin-right: 8px; vertical-align: -2px; }
+.bars i { width: 3px; border-radius: 1px; background: var(--line); }
+.bars i:nth-child(1) { height: 4px; } .bars i:nth-child(2) { height: 7px; }
+.bars i:nth-child(3) { height: 10px; } .bars i:nth-child(4) { height: 14px; }
+.bars i.on { background: var(--p3); }
+
+details { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+summary { cursor: pointer; color: var(--text); font-weight: 600; font-size: 14px; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: "›"; display: inline-block; width: 16px; color: var(--accent); transition: transform .15s ease; }
+details[open] summary::before { transform: rotate(90deg); }
+summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+details ol { margin: 10px 0 0; padding-left: 22px; color: var(--dim); font-size: 14px; }
+details li { margin-bottom: 6px; }
+details b { color: var(--text); }
+
+/* ---- players: four slots, each with its light bar colour ---- */
+#pads { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.slot { --c: var(--p1); position: relative; border-radius: 14px; padding: 16px 14px 12px; background: var(--raised);
+  border: 1px solid var(--line); overflow: hidden; min-height: 200px; }
+.slot:nth-child(2) { --c: var(--p2); } .slot:nth-child(3) { --c: var(--p3); } .slot:nth-child(4) { --c: var(--p4); }
+.slot::before { content: ""; position: absolute; top: 0; left: 18%; right: 18%; height: 4px; border-radius: 0 0 4px 4px;
+  background: var(--c); box-shadow: 0 0 18px 2px var(--c); }
+.slot.free { background: transparent; border-style: dashed; display: flex; flex-direction: row; justify-content: center; align-items: center; gap: 10px; min-height: 0; padding: 22px 14px; }
+.slot.free::before { opacity: .18; box-shadow: none; }
+.slot .p { font: 800 13px var(--display); letter-spacing: .12em; color: var(--c); }
+.slot.free .p { color: var(--faint); }
+.slot.free .hint { color: var(--faint); font-size: 13px; }
+.slot .head { display: flex; align-items: center; justify-content: flex-start; gap: 10px; margin-bottom: 0; }
+.slot .head .p { padding: 3px 8px; border-radius: 6px; background: var(--c); color: #05070c; }
+.slot .head .pname { margin: 0; }
+.slot .pname { font: 700 16px/1.25 var(--display); margin: 6px 0 2px; }
+.slot .meta { color: var(--dim); font: 11px var(--mono); }
+.viz { display: flex; gap: 10px; align-items: center; justify-content: center; margin: 12px 0 8px; }
+.stick { width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--line); position: relative; background: var(--panel); }
+.stick i { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--c); box-shadow: 0 0 8px var(--c); }
+.trig { width: 8px; height: 46px; border-radius: 4px; background: var(--panel); border: 1px solid var(--line); position: relative; overflow: hidden; }
+.trig b { position: absolute; bottom: 0; left: 0; right: 0; background: var(--c); }
+.btns { display: flex; flex-wrap: wrap; gap: 4px; min-height: 22px; justify-content: center; }
+.btns span { font: 600 11px var(--body); padding: 3px 7px; border-radius: 6px; background: var(--c); color: #05070c; }
+.batt { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--dim); font: 11px var(--mono); }
+.batt div { flex: 1; height: 5px; border-radius: 3px; background: var(--panel); overflow: hidden; }
+.batt b { display: block; height: 100%; background: var(--p3); }
+.slot .ps { width: 100%; margin-top: 12px; }
+
+/* ---- paired list ---- */
+#paired { list-style: none; margin: 0; padding: 0; }
+#paired li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+#paired li:first-child { border-top: 0; }
+#paired .addr { font: 14px var(--mono); }
+#paired .ids { color: var(--dim); font: 12px var(--mono); flex: 1; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: var(--line); flex: none; }
+.dot.on { background: var(--p3); box-shadow: 0 0 8px var(--p3); }
+.empty { color: var(--dim); font-size: 14px; }
+
+#btfail { border-color: rgba(255, 90, 95, .45); background: var(--warn-bg); }
+#btreason { color: #ffb3b6; font-size: 14px; margin: 6px 0 14px; }
+.hint { color: var(--dim); font-size: 13px; }
+pre { margin: 14px 0 0; max-height: 360px; overflow: auto; font: 12px/1.5 var(--mono); color: #c9d1e3;
+  background: #04060b; border: 1px solid var(--line); border-radius: 12px; padding: 12px; white-space: pre-wrap; }
+.danger-zone { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* ---- button test: the pad as the console sees it ---- */
+.slot .acts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 12px; }
+.slot .acts button { min-height: 36px; padding: 0 6px; font-size: 13px; border-radius: 9px; }
+.slot .acts2 { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 6px; }
+.slot .acts2 button { min-height: 40px; }
+.slot .acts2 .ps { width: auto; margin: 0; }
+.slot .pname { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 0; }
+.slot .own { color: var(--dim); font-size: 13px; margin: 6px 0 0; }
+#paired .name { font-weight: 650; }
+#paired .ids { display: block; }
+.slot .vp { margin-top: 10px; font-size: 12px; color: var(--dim); }
+.slot .vp.bad { color: #ff9ea2; }
+.slot .vp b { display: block; color: var(--text); }
+.slot .vp.bad b { color: #ff9ea2; }
+.slot.usb { --c: #ffb020; }
+.slot.usb:nth-child(6) { --c: #22d3ee; }
+.slot.usb:nth-child(7) { --c: #a78bfa; }
+.slot.usb:nth-child(8) { --c: #f472b6; }
+#wired { list-style: none; margin: 0; padding: 0; }
+#wired li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+#wired li:first-child { border-top: 0; }
+#wired .who { flex: 1; min-width: 0; }
+#wired .name { font-weight: 650; }
+#wired .meta { color: var(--dim); font: 12px var(--mono); margin-top: 2px; }
+#wired .st { font-size: 12px; padding: 4px 10px; border-radius: 99px; border: 1px solid var(--line); color: var(--dim); white-space: nowrap; }
+#wired .st.live { border-color: rgba(59, 219, 107, .5); color: var(--p3); }
+#wired .st.starting { border-color: rgba(255, 176, 32, .5); color: #ffb020; }
+.slot .acts button { flex: 1 1 auto; padding: 0 10px; }
+/* Modals center with margin:auto, not justify-content:center: a flex item
+   wider than the window would spill off the left edge and be unreachable
+   (no scroll). With auto margins it stays left-anchored and scrollable. */
+#tester { position: fixed; inset: 0; z-index: 10; display: flex; align-items: flex-start; justify-content: flex-start;
+  padding: 24px 16px; overflow: auto; background: rgba(4, 6, 11, .82); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+#tester[hidden] { display: none; }
+.tpanel { --c: var(--p1); width: 100%; max-width: 860px; margin: 0 auto; background: var(--panel); border: 1px solid var(--line);
+  border-radius: 20px; padding: 20px; position: relative; }
+.tpanel::before { content: ""; position: absolute; top: 0; left: 30%; right: 30%; height: 4px; border-radius: 0 0 4px 4px;
+  background: var(--c); box-shadow: 0 0 24px 4px var(--c); }
+.thead { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+.thead .p { font: 800 13px var(--display); letter-spacing: .12em; color: var(--c); }
+.thead h2 { margin-top: 2px; }
+.thead button { margin-left: auto; }
+#tgone { margin: 8px 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: #ffb3b6; font-size: 14px; }
+.pad-svg { width: 100%; max-width: 640px; display: block; margin: 6px auto 0; }
+.pad-svg .body { fill: var(--raised); stroke: var(--line); stroke-width: 2; }
+.pad-svg .k { fill: var(--panel); stroke: var(--faint); stroke-width: 1.5; transition: fill .06s linear; }
+.pad-svg .k.on { fill: var(--c); stroke: var(--c); filter: drop-shadow(0 0 8px var(--c)); }
+.pad-svg .lbl { fill: var(--dim); font: 700 13px var(--body); text-anchor: middle; dominant-baseline: central; pointer-events: none; }
+.pad-svg .k.on + .lbl { fill: #05070c; }
+.pad-svg .base { fill: var(--panel); stroke: var(--faint); stroke-width: 1.5; }
+.pad-svg .base.on { stroke: var(--c); stroke-width: 4; }
+.pad-svg .range { fill: none; stroke: var(--c); stroke-opacity: .35; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.pad-svg .cap { fill: var(--c); filter: drop-shadow(0 0 6px var(--c)); }
+.pad-svg .trk { fill: var(--panel); stroke: var(--faint); stroke-width: 1.5; }
+.pad-svg .tfill { fill: var(--c); }
+.tgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 14px; }
+.tread { background: var(--raised); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.tread .h { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+.tread .v { font: 600 15px var(--mono); margin-top: 2px; }
+.tread .ok { color: var(--dim); font-size: 12px; margin-top: 2px; min-height: 18px; }
+.tread .ok.yes { color: var(--p3); }
+.tcheck { margin-top: 16px; }
+.tcheck .head { margin-bottom: 8px; }
+#tchips { display: flex; flex-wrap: wrap; gap: 6px; }
+#tchips span { font: 600 12px var(--body); padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); color: var(--dim); }
+#tchips span.done { border-color: var(--c); color: var(--text); }
+#tchips span.done::before { content: "✓ "; color: var(--c); }
+#tchips span.now { background: var(--c); border-color: var(--c); color: #05070c; }
+#tchips span.now::before { color: #05070c; }
+/* ---- settings ---- */
+.setrow { display: grid; grid-template-columns: 180px 1fr; gap: 10px; align-items: start; padding: 12px 0; border-top: 1px solid var(--line); }
+.setrow:first-of-type { border-top: 0; }
+.setname { font-weight: 650; padding-top: 6px; }
+.radios { display: flex; flex-direction: column; gap: 8px; }
+.radios label { display: flex; align-items: center; gap: 10px; min-height: 36px; cursor: pointer; }
+.radios input { width: 20px; height: 20px; accent-color: var(--p1); }
+.startup-select { min-height: 40px; max-width: 100%; border-radius: 9px; border: 1px solid var(--line); background: var(--raised); color: var(--text); padding: 0 10px; font: 500 14px var(--body); }
+.startup-select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#r-startup { padding: 10px 12px; border-radius: 9px; border: 1px solid rgba(255, 176, 32, .55); background: rgba(255, 176, 32, .08); color: var(--text); }
+#r-startup[hidden] { display: none; }
+@media (max-width: 560px) { .setrow { grid-template-columns: 1fr; gap: 6px; } }
+
+/* ---- player 1 / player 2 swap bar & role badge ---- */
+.p1bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 14px; margin-bottom: 14px; border-radius: 12px; background: var(--raised); border: 1px solid var(--line); font-size: 14px; }
+.p1bar.swapped { border-color: rgba(59, 219, 107, .55); background: rgba(59, 219, 107, .07); }
+.p1bar b { color: var(--text); }
+.p1bar .p1msg { color: var(--dim); font-size: 13px; margin-top: 2px; }
+.p1bar button { min-height: 36px; padding: 0 14px; font-size: 13px; }
+.p1badge { display: inline-block; font: 700 10px/1 var(--body); letter-spacing: .08em; text-transform: uppercase;
+  padding: 4px 7px; margin-left: 8px; border-radius: 6px; vertical-align: 2px; }
+.p1badge.is-p1 { background: rgba(59, 219, 107, .2); border: 1px solid rgba(59, 219, 107, .6); color: var(--p3); }
+.p1badge.is-p2 { background: var(--line); color: var(--dim); }
+button.p1btn { background: rgba(59, 219, 107, .14); border-color: rgba(59, 219, 107, .55); color: #8af0a8; width: 100%; }
+button.p1btn:hover:not(:disabled) { background: rgba(59, 219, 107, .24); border-color: var(--p3); }
+button.p1btn.active { background: rgba(47, 123, 255, .14); border-color: rgba(47, 123, 255, .55); color: #9cc0ff; }
+/* Keep player-role actions away from the routine controls that get tapped often. */
+.p1-controls { margin-top: 18px !important; padding-top: 12px; border-top: 1px solid var(--line); }
+.p1-restore-row { display: flex; justify-content: flex-end; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+#p1-restore-row[hidden] { display: none; }
+.p1-restore-row button { min-height: 40px; padding: 0 16px; }
+
+/* ---- remap editor ---- */
+.rpreset { margin-top: 14px; padding: 14px; border-radius: 12px; background: var(--raised); border: 1px solid rgba(47, 123, 255, .38); }
+/* minmax(0, …) + min-width:0 keep the long preset names from forcing the
+   grid wider than the window (a <select> is as wide as its longest option
+   unless it is explicitly allowed to shrink and truncate). */
+.rpreset-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) auto; gap: 10px; align-items: end; }
+.rpreset label { display: flex; flex-direction: column; gap: 5px; min-width: 0; font-size: 12px; font-weight: 650; color: var(--dim); text-transform: uppercase; letter-spacing: .08em; }
+.rpreset select { font: 500 14px var(--body); width: 100%; min-width: 0; max-width: 100%; min-height: 40px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 0 10px; text-overflow: ellipsis; }
+.rpreset select:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#rapplypreset { white-space: nowrap; }
+.rpreset-info { margin-top: 10px; font-size: 13px; color: var(--dim); line-height: 1.45; }
+.rpreset-info b { color: var(--text); }
+.rwhammy { margin-top: 10px; }
+@media (max-width: 820px) { .rpreset-grid { grid-template-columns: minmax(0, 1fr); } #rapplypreset { width: 100%; } }
+.rrows { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 18px; margin-top: 14px; }
+.rsubhead { font: 700 11px/1 var(--mono); letter-spacing: .18em; text-transform: uppercase; color: var(--faint); margin-top: 18px; }
+.rrow { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 10px; border-radius: 10px; background: var(--raised); border: 1px solid var(--line); }
+.rrow.now { border-color: var(--c); box-shadow: 0 0 0 1px var(--c) inset; }
+.rrow .src { width: 92px; flex: none; font-weight: 650; }
+.rrow .arrow { color: var(--faint); flex: none; }
+.rrow select { flex: 1; min-width: 0; font: inherit; min-height: 36px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 0 8px; text-overflow: ellipsis; }
+.rrow select.changed { border-color: var(--c); color: var(--c); }
+.ropts { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 14px; color: var(--dim); font-size: 14px; }
+.ropts label { display: flex; align-items: center; gap: 6px; }
+.ropts input { width: 18px; height: 18px; accent-color: var(--c); }
+.ractions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
+#rstatus { color: var(--dim); font-size: 13px; }
+#remapper { position: fixed; inset: 0; z-index: 11; display: flex; align-items: flex-start; justify-content: flex-start; padding: 24px 16px; overflow: auto; background: rgba(4, 6, 11, .82); }
+#remapper[hidden] { display: none; }
+@media (max-width: 560px) {
+  #remapper, #tester { padding: 10px 8px; }
+  .rrows { grid-template-columns: minmax(0, 1fr); }
+  .tgrid { grid-template-columns: 1fr 1fr; gap: 8px; } .tpanel { padding: 16px; }
+  .thead h2 { font-size: 17px; } .thead .sub { font-size: 13px; }
+  .tread .v { font-size: 13px; }
+}
+@media (max-width: 820px) { #pads { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 520px) { #pads { grid-template-columns: 1fr; } }
+@media (max-width: 560px) {
+  header, main { padding-left: 16px; padding-right: 16px; }
+  section { padding: 16px; }
+  .pairing { grid-template-columns: 1fr; justify-items: center; text-align: center; gap: 14px; }
+  .pairing .row { justify-content: center; }
+  #found li { flex-wrap: wrap; }
+  #found li button { width: 100%; }
+  #pads { gap: 8px; }
+  .slot { min-height: 170px; padding: 16px 12px 12px; }
+  .stick { width: 44px; height: 44px; }
+  .trig { height: 44px; }
+  #paired li { flex-wrap: wrap; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="mark" aria-hidden="true"><i></i><i></i><i></i></div>
+  <h1>AnyACE</h1><span id="ver"></span>
+  <div id="status">connecting…</div>
+</header>
+
+<main>
+  <section id="btfail" hidden>
+    <h2>Bluetooth not available</h2>
+    <div id="btreason"></div>
+    <div class="row">
+      <button id="retry" class="primary">Retry Bluetooth</button>
+      <span class="hint">The rest of the menu and the log still work.</span>
+    </div>
+  </section>
+
+  <section>
+    <div class="pairing">
+      <div id="ring" class="ring idle" aria-hidden="true">
+        <svg viewBox="0 0 120 120">
+          <defs><linearGradient id="tri" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0" stop-color="#3bdb6b"/><stop offset=".5" stop-color="#2f7bff"/><stop offset="1" stop-color="#ff3d4d"/>
+          </linearGradient></defs>
+          <circle class="track" cx="60" cy="60" r="52"/>
+          <circle id="ringleft" class="left" cx="60" cy="60" r="52" style="stroke-dashoffset:327"/>
+        </svg>
+        <div class="num"><b id="ringnum">Ready</b><span id="ringunit"></span></div>
+      </div>
+      <div>
+        <h2>Pair a pad</h2>
+        <p id="pairinfo">Press Search, then put your pad in pairing mode.</p>
+        <div class="row">
+          <button id="pair" class="primary">Search for pads (60 s)</button>
+        </div>
+      </div>
+    </div>
+    <div id="pick" hidden aria-live="polite"><b id="picktitle"></b><span id="picktext"></span></div>
+    <ul id="found" aria-live="polite"></ul>
+    <p class="hint" style="margin:12px 0 0">Nothing pairs by itself: tap <b>Pair</b> on your pad. Your console's DualSense is never paired unless you confirm.</p>
+    <details>
+      <summary>Before you start: use a second console user</summary>
+      <ol>
+        <li>Create a <b>new user</b> on the console and name it after the pad ("PS4", "Xbox"…).</li>
+        <li>When the console detects the pad and asks which user it is for, choose that <b>new user</b>.</li>
+        <li>Play with your main user and tap <b>PS</b> to use the pad. Pads without a PS button use <b>Press PS</b> under Players. It does the same.</li>
+        <li>The console then shows a message about the DualSense taking priority back. To give control back to your pad, press <b>Press PS</b> again.</li>
+        <li>If the pad stays on the DualSense's user, it works in the console menus but games don't see it.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Playing Guitar Hero GH1–GH3 or DDR (PS2 / Wii / GameCube / RetroArch)?</summary>
+      <ol>
+        <li><b>Make your guitar or dance pad Player 1 in one tap:</b> sign in a second console user once (Settings → Users), then click <b>Make Player 1</b> on your guitar or dance pad card under Players. AnyACE moves your DualSense to <b>Player 2</b> and promotes your added controller to <b>Player 1</b> — so single-player Career Mode and Quickplay work immediately in PS5SX2, Porpoise (Dolphin), and RetroArch without switching accounts mid-game.</li>
+        <li><b>Safe guitar menu navigation on every connection/replug:</b> PS2 Gibson SG and Wii Les Paul default to a temporary menu map. Strum Up/Down moves Up/Down, Green accepts (Cross), Red rejects (Circle), Yellow sends Triangle, Blue/Orange move Left/Right, Start/Plus opens Options, and Select/Minus sends <b>PS</b> instead of touchpad (dedicated Wii PB/Select also sends PS). Unused controls, whammy, and constant identification holds are neutralized. On Wii Les Paul, analog stick X/Y also passes through as Left Stick X/Y; other axes stay neutral. This map never replaces your saved game remap.</li>
+        <li><b>Choose a guitar preset:</b> for Wii Les Paul or PS2 Gibson SG, open <b>Remap</b>, confirm <b>Connected controller</b>, then choose <b>GH1 — Strum</b> or <b>GH1–GH3 — Tap to strum</b> and press <b>Apply &amp; Save</b> to leave menu mode and play. <b>Safe menu navigation — Persistent saved profile</b> is a third, optional choice: applying it intentionally saves the menu as your persistent profile, while ordinary automatic connect/replug navigation remains temporary. The next replug starts in menu mode again by default; Settings has independent <b>Menu on connect</b> / <b>Restore saved remap</b> choices for each guitar. AnyACE always keeps the adapter binding on Controller; profiles only remap it. For the emulator, GH1 Strum uses Guitar input and holds D-Pad Left; Tap to strum uses Controller/DualShock 2 input and releases Left.</li>
+        <li><b>Use a Konami DDR profile:</b> for a PS2 mat, manually choose <b>PS2 Konami DDR Dance Pad</b> and then <b>PS2 Konami DDR — Native PS2</b>. For a Wii/GC mat, choose <b>Wii / GameCube Konami DDR Dance Mat</b> and then <b>Wii/GC Konami DDR — Native Wii/GC</b>. Cross-system PS2 ↔ Wii/GC profiles are in the same families. AnyACE keeps fixed Controller wiring.</li>
+        <li><b>Done playing?</b> Tap <b>DualSense → P1</b> (or simply unplug the adapter) to return Player 1 to your DualSense right away.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Playing in PS5SX2 (the PS2 emulator)?</summary>
+      <ol>
+        <li>PS5SX2 reads only the <b>first account's first controller</b> — its game shelf and Player 1 in a game both open that one pad.</li>
+        <li>Sign in a second user once, then tap <b>Make Player 1</b> on your Raphnet guitar or DDR pad card under Players. Your DualSense moves to Player 2 and the guitar/pad takes Player 1 automatically before you open PS5SX2.</li>
+        <li>Open <b>Remap</b> and press <b>Apply &amp; Save</b> on one of the two game presets to leave the temporary startup menu before launching. Repeat after a replug, or choose <b>Restore saved remap</b> in Settings for that guitar. For <b>GH1 — Strum</b>, use PS5SX2's native Guitar input (<code>Pad1/Type=Guitar</code> if needed) and leave Left held. For <b>GH1–GH3 — Tap to strum</b>, use Controller/DualShock 2 input and do not enable held Left. AnyACE's binding remains Controller; the input types here are emulator settings. The original PS2 SG GH1 entry and the known-good Wii GH1 query are retained.</li>
+        <li>Do not switch users while a game runs: the console suspends the app on a user switch. Setting Player 1 beforehand avoids any switch mid-game.</li>
+      </ol>
+    </details>
+    <details>
+      <summary>Playing in RetroArch (PS5_RetroArch) or Porpoise (Dolphin Wii/GC)?</summary>
+      <ol>
+        <li>Both <b>Make Player 1</b> (so your guitar/DDR pad is directly Port 1) and RetroArch's <b>Mapped Port</b> (leaving DualSense on Port 1 and mapping Port 2 → 1) work cleanly.</li>
+        <li>For PS2 GH1–GH3 on either guitar, open <b>Remap</b> and choose only <b>GH1 — Strum</b> or <b>GH1–GH3 — Tap to strum</b>. AnyACE's binding remains Controller; for the emulator, manual strum needs native Guitar input and tap to strum uses DualShock 2 input. The Wii tap path still needs hardware confirmation. DDR presets remain under the DDR controller families.</li>
+        <li>For Wii/GameCube DDR dance pads (Mario Mix Action Pad &amp; Wii Hottest Party Mat), connect through a Raphnet GC/N64 v3 or WUSBMote v2 adapter. Choose <b>Wii / GameCube Konami DDR Dance Mat</b> and a <b>Wii/GC Konami DDR game preset</b>, then press <b>Apply &amp; Save</b>; the explicit preset saves the GC report decoder even if the probe is silent or selects the wrong family. Legacy WUSBMote v1 is not supported for this profile.</li>
+      </ol>
+    </details>
+  </section>
+
+  <section>
+    <div class="head"><div><h2>Players</h2><p class="sub">P1–P4 are Bluetooth, P5–P8 wired. Use <b>Make Player 1</b> on any card to swap it into Player 1 and move your DualSense to Player 2.</p></div><span id="padcount" class="count"></span></div>
+    <div id="p1bar" class="p1bar">
+      <div><div id="p1title"><b>Player 1:</b> DualSense (console default)</div><div id="p1msg" class="p1msg">Tap Make Player 1 at the bottom of a controller card when a game requires Player 1 input.</div></div>
+    </div>
+    <div id="pads"></div>
+    <div id="p1-restore-row" class="p1-restore-row" hidden>
+      <button id="p1restore" class="ghost">Restore DualSense as P1</button>
+    </div>
+  </section>
+
+  <section>
+    <div class="head"><div><h2>Wired controllers</h2><p class="sub">Xbox One / Series / 360 pads and clones, 2.4G dongles, DualShock 4 / 3, Switch Pro and other HID pads on a USB port are picked up by themselves.</p></div><span id="wiredcount" class="count"></span></div>
+    <ul id="wired"></ul>
+  </section>
+
+  <section>
+    <div class="head"><h2>Paired pads</h2><span id="pairedcount" class="count"></span></div>
+    <ul id="paired"></ul>
+  </section>
+
+  <section id="settings">
+    <div class="head"><div><h2>Settings</h2><p class="sub">Saved on the console; they apply at once.</p></div></div>
+    <div class="setrow">
+      <div class="setname">When a pad connects</div>
+      <div class="radios" id="set-auto-ps">
+        <label><input type="radio" name="auto_ps" value="0"> Do nothing</label>
+        <label><input type="radio" name="auto_ps" value="1"> Press PS automatically <span class="hint">(for pads without a PS button)</span></label>
+      </div>
+    </div>
+    <div class="setrow">
+      <div class="setname">PS2 Gibson SG on connect</div>
+      <div>
+        <select id="set-ps2-sg-menu" class="startup-select" aria-label="PS2 Gibson SG startup behavior">
+          <option value="1">Menu on connect (safe navigation)</option>
+          <option value="0">Restore saved remap</option>
+        </select>
+        <div class="hint">Every connection/replug starts with Strum Up/Down, Green to accept (Cross), Red to reject (Circle), Yellow for Triangle, Blue/Orange for Left/Right, Start for Options, and Select for PS. Unused controls, whammy, and held Left are neutralized.</div>
+      </div>
+    </div>
+    <div class="setrow">
+      <div class="setname">Wii Les Paul on connect</div>
+      <div>
+        <select id="set-wii-lp-menu" class="startup-select" aria-label="Wii Les Paul startup behavior">
+          <option value="1">Menu on connect (safe navigation)</option>
+          <option value="0">Restore saved remap</option>
+        </select>
+        <div class="hint">Every connection/replug starts with Strum Up/Down, Green to accept (Cross), Red to reject (Circle), Yellow for Triangle, Blue/Orange for Left/Right, Plus for Options, and Minus/dedicated PB for PS. Analog stick X/Y also passes through as Left Stick X/Y, centered at rest; other axes, unused controls, and whammy are neutralized.</div>
+      </div>
+    </div>
+    <div class="setrow">
+      <div class="setname">Give pads to</div>
+      <div class="radios" id="set-user"><span class="hint">Loading users…</span></div>
+    </div>
+    <div class="setrow">
+      <div class="setname">Raphnet PS1/PS2 binding</div>
+      <div><span class="hint">Controller wiring is always used. Choose guitar, DDR, or game-specific behavior under <b>Remap → Game preset</b>; there is no instrument mode toggle.</span></div>
+    </div>
+    <div id="setstatus" class="hint" style="margin-top:8px"></div>
+  </section>
+
+  <section>
+    <div class="head"><h2>AnyACE</h2></div>
+    <div class="row">
+      <button id="showlog" class="ghost">Show log</button>
+      <button id="clearlog" class="ghost">Clear log</button>
+      <button id="exit">Exit</button>
+      <span id="exithint" class="hint">Closes this page; AnyACE keeps running.</span>
+    </div>
+    <div class="row danger-zone">
+      <button id="stop" class="danger">Shut down AnyACE (advanced)</button>
+      <span class="hint">Disconnects the pads and leaves Bluetooth as it was. Do this before launching the ELF again.</span>
+    </div>
+    <pre id="log" hidden></pre>
+  </section>
+</main>
+
+<div id="remapper" hidden role="dialog" aria-modal="true" aria-labelledby="rtitle">
+  <div id="rpanel" class="tpanel">
+    <div class="thead">
+      <div><div id="rslot" class="p">P1</div><h2 id="rtitle">Remap buttons and stick axes</h2>
+        <p class="sub" id="rsub">Pick a ready-made game preset below, or customize individual rows. Saved for this pad model; supported guitars may use a temporary menu map on connect until you apply a game map.</p></div>
+      <button id="rclose" class="ghost">Close</button>
+    </div>
+    <div class="rpreset">
+      <div id="r-startup" class="rpreset-info" role="status" hidden></div>
+      <p class="hint" style="margin:0 0 8px"><b>DDR mats:</b> the PS1/PS2 probe cannot distinguish a Konami mat from a guitar, so manually choose <b>PS2 Konami DDR Dance Pad</b>. For a Wii/GC mat on a Raphnet GC/N64 v3 or WUSBMote v2 adapter, choose <b>Wii / GameCube Konami DDR Dance Mat</b> and a <b>Wii/GC Konami DDR game preset</b>, then press <b>Apply &amp; Save</b>; that explicit preset saves the GC report decoder for silent or wrong probes. Legacy WUSBMote v1 reports are not supported by this DDR profile. After changing controllers on the same adapter, replug it and reapply the appropriate profile.</p>
+      <div class="rpreset-grid">
+        <label>Connected controller
+          <select id="r-ctrl">
+            <option value="ps2_sg">PS2 Gibson SG Guitar (Raphnet PS1/PS2)</option>
+            <option value="wii_lp">Wii Les Paul Guitar (Raphnet WUSBMote)</option>
+            <option value="ps2_ddr">PS2 Konami DDR Dance Pad (Raphnet PS1/PS2)</option>
+            <option value="wii_gc_ddr">Wii / GameCube Konami DDR Dance Mat (Raphnet GC/N64 v3 or WUSBMote v2)</option>
+            <option value="wii_drum">Wii Drum Kit (Raphnet WUSBMote)</option>
+            <option value="generic">Generic / Other Controller</option>
+          </select>
+        </label>
+        <label>Game preset
+          <select id="r-preset"></select>
+        </label>
+        <button id="rapplypreset" class="primary">Apply &amp; Save</button>
+      </div>
+      <div id="r-preset-info" class="rpreset-info"></div>
+    </div>
+    <div id="rrows" class="rrows"></div>
+    <div class="rsubhead">Stick axes &amp; analog whammy</div>
+    <div id="raxis" class="rrows"></div>
+    <div class="rrow rwhammy">
+      <span class="src" style="width:140px">Whammy routing</span>
+      <span class="arrow">→</span>
+      <select id="r-wh" aria-label="Whammy analog routing">
+        <option value="none">None (pass-through default)</option>
+        <option value="r2_to_ly_up">Wii R2 trigger → PS2 Left Stick Y up</option>
+        <option value="r2_to_rx">Wii R2 trigger → PS3/X360 Right Stick X</option>
+        <option value="ly_up_to_r2">PS2 SG Left Stick Y up → Wii R2 trigger</option>
+        <option value="ly_up_to_rx">PS2 SG Left Stick Y up → PS3/X360 Right Stick X</option>
+        <option value="r2_to_ry_up">R2 trigger → Right Stick Y up</option>
+      </select>
+    </div>
+    <div class="ropts">
+      <label id="r-al-wrap"><input type="checkbox" id="r-al"> Always hold D-Pad Left <span class="hint">(PS2 Guitar Hero guitar ID)</span></label>
+      <label id="r-aru-wrap"><input type="checkbox" id="r-aru"> Always hold Right Stick Up <span class="hint">(Wii Guitar Hero guitar ID)</span></label>
+      <label><input type="checkbox" id="r-sw"> Swap the sticks</label>
+      <label><input type="checkbox" id="r-ilx"> Invert left X</label>
+      <label><input type="checkbox" id="r-ily"> Invert left Y</label>
+      <label><input type="checkbox" id="r-irx"> Invert right X</label>
+      <label><input type="checkbox" id="r-iry"> Invert right Y</label>
+    </div>
+    <div class="ractions">
+      <button id="rsave" class="primary">Save</button>
+      <button id="rreset" class="danger">Back to default</button>
+      <span id="rstatus"></span>
+    </div>
+  </div>
+</div>
+
+<div id="tester" hidden role="dialog" aria-modal="true" aria-labelledby="ttitle">
+  <div id="tpanel" class="tpanel">
+    <div class="thead">
+      <div><div id="tslot" class="p">P1</div><h2 id="ttitle">Test buttons</h2>
+        <p class="sub">Press every button and move every stick. What lights up is what the console and games receive.</p></div>
+      <button id="tclose" class="ghost">Close</button>
+    </div>
+    <div id="tgone" hidden>This pad disconnected. Switch it on again to keep testing.</div>
+    <svg class="pad-svg" viewBox="0 0 600 400" aria-hidden="true">
+      <!-- triggers: fill grows with how far each is pressed -->
+      <rect class="trk" x="95" y="8" width="120" height="22" rx="8"/><rect id="t-l2" class="tfill" x="95" y="8" width="0" height="22" rx="8"/>
+      <text class="lbl" x="155" y="19">L2</text>
+      <rect class="trk" x="385" y="8" width="120" height="22" rx="8"/><rect id="t-r2" class="tfill" x="385" y="8" width="0" height="22" rx="8"/>
+      <text class="lbl" x="445" y="19">R2</text>
+      <rect class="k" data-b="l1" x="95" y="40" width="120" height="20" rx="10"/><text class="lbl" x="155" y="50">L1</text>
+      <rect class="k" data-b="r1" x="385" y="40" width="120" height="20" rx="10"/><text class="lbl" x="445" y="50">R1</text>
+      <path class="body" d="M150 70 H450 C522 70 562 112 578 184 C598 276 592 346 546 362 C504 376 478 336 452 294 C438 272 420 266 400 266 H200 C180 266 162 272 148 294 C122 336 96 376 54 362 C8 346 2 276 22 184 C38 112 78 70 150 70 Z"/>
+      <rect class="k" data-b="touchpad" x="222" y="82" width="156" height="88" rx="14"/><text class="lbl" x="300" y="126">TOUCHPAD</text>
+      <rect class="k" data-b="create" x="196" y="92" width="14" height="28" rx="7"/>
+      <rect class="k" data-b="options" x="390" y="92" width="14" height="28" rx="7"/>
+      <text class="lbl" x="203" y="136" style="font-size:9px">CREATE</text><text class="lbl" x="397" y="136" style="font-size:9px">OPTIONS</text>
+      <rect class="k" data-b="up" x="128" y="126" width="26" height="32" rx="6"/><text class="lbl" x="141" y="140">▲</text>
+      <rect class="k" data-b="down" x="128" y="184" width="26" height="32" rx="6"/><text class="lbl" x="141" y="202">▼</text>
+      <rect class="k" data-b="left" x="94" y="158" width="32" height="26" rx="6"/><text class="lbl" x="109" y="171">◀</text>
+      <rect class="k" data-b="right" x="156" y="158" width="32" height="26" rx="6"/><text class="lbl" x="173" y="171">▶</text>
+      <circle class="k" data-b="triangle" cx="460" cy="132" r="19"/><text class="lbl" x="460" y="132">△</text>
+      <circle class="k" data-b="cross" cx="460" cy="210" r="19"/><text class="lbl" x="460" y="210">X</text>
+      <circle class="k" data-b="square" cx="421" cy="171" r="19"/><text class="lbl" x="421" y="171">□</text>
+      <circle class="k" data-b="circle" cx="499" cy="171" r="19"/><text class="lbl" x="499" y="171">○</text>
+      <circle class="k" data-b="ps" cx="300" cy="248" r="14"/><text class="lbl" x="300" y="248" style="font-size:10px">PS</text>
+      <!-- sticks: base lights on L3/R3, dashed box = range reached so far -->
+      <circle id="b-l3" class="base" cx="212" cy="236" r="36"/><rect id="g-l" class="range" x="212" y="236" width="0" height="0"/>
+      <circle id="c-l" class="cap" cx="212" cy="236" r="11"/>
+      <circle id="b-r3" class="base" cx="388" cy="236" r="36"/><rect id="g-r" class="range" x="388" y="236" width="0" height="0"/>
+      <circle id="c-r" class="cap" cx="388" cy="236" r="11"/>
+    </svg>
+    <div class="tgrid">
+      <div class="tread"><div class="h">Left stick</div><div id="v-l" class="v">–</div><div id="o-l" class="ok"></div></div>
+      <div class="tread"><div class="h">Right stick</div><div id="v-r" class="v">–</div><div id="o-r" class="ok"></div></div>
+      <div class="tread"><div class="h">L2</div><div id="v-l2" class="v">–</div><div id="o-l2" class="ok"></div></div>
+      <div class="tread"><div class="h">R2</div><div id="v-r2" class="v">–</div><div id="o-r2" class="ok"></div></div>
+    </div>
+    <div class="tcheck">
+      <div class="head"><h2 style="font-size:16px">Buttons tested</h2>
+        <div class="row"><span id="tcount" class="count"></span><button id="treset" class="ghost">Start over</button></div></div>
+      <div id="tchips"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const NAMES = { cross: "X", circle: "○", square: "□", triangle: "△", l1: "L1", r1: "R1", l2: "L2", r2: "R2",
+  l3: "L3", r3: "R3", up: "↑", down: "↓", left: "←", right: "→", options: "OPTIONS", create: "CREATE",
+  ps: "PS", touchpad: "TOUCHPAD" };
+const SEARCH_S = 60, RING = 327;
+const picking = {};             /* addr -> time it was picked, to show "Pairing…" across refreshes */
+
+async function api(method, path) {
+  const r = await fetch(path, { method, headers: { "X-AnyPad": "1" } });
+  if (!r.ok) {
+    const err = new Error("http " + r.status);
+    err.status = r.status;
+    try { err.data = await r.json(); } catch (e) {}
+    throw err;
+  }
+  return path === "/api/log" ? r.text() : r.json();
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function stick(x, y) {
+  const s = el("div", "stick"), d = el("i");
+  d.style.left = (x / 255 * 100) + "%";
+  d.style.top = (y / 255 * 100) + "%";
+  s.appendChild(d);
+  return s;
+}
+
+function trigger(v) {
+  const t = el("div", "trig"), b = el("b");
+  b.style.height = (v / 255 * 100) + "%";
+  t.appendChild(b);
+  return t;
+}
+
+function bars(rssi) {
+  const n = rssi >= -60 ? 4 : rssi >= -70 ? 3 : rssi >= -80 ? 2 : 1, b = el("span", "bars");
+  b.title = rssi + " dBm";
+  for (let i = 1; i <= 4; i++) b.appendChild(el("i", i <= n ? "on" : ""));
+  return b;
+}
+
+function renderRing(left, searching) {
+  $("ring").className = "ring " + (searching ? "searching" : "idle");
+  $("ringleft").style.strokeDashoffset = searching ? RING * (1 - left / SEARCH_S) : RING;
+  $("ringnum").textContent = searching ? left : "Ready";
+  $("ringunit").textContent = searching ? "seconds" : "";
+}
+
+const PICK_TEXT = {
+  checking: ["Checking its name…", "Making sure it isn't your console's DualSense."],
+  pairing: ["Pairing…", "Keep the pad in pairing mode. If the console asks which user it is for, pick your second user."],
+  done: ["Paired", "It's under Players now. Use Test buttons to check it."],
+  no_answer: ["Not paired: the pad didn't answer", "Put it back in pairing mode (lights flashing fast) and tap Pair again."],
+  collision: ["Not paired: the pad kept connecting to the console by itself", "Switch the pad off, put it in pairing mode again and tap Pair. On 8BitDo pads, clearing its pairing first helps (see its manual)."],
+  dualsense: ["Not paired: it's a DualSense", "Probably your console's own pad. Use Pair anyway only if you're sure."],
+  refused: ["Not paired: the console's Bluetooth chip refused to start the connection", "Switch the pad off and on, put it in pairing mode and tap Pair again. If it keeps happening, restart AnyACE."],
+  failed: ["Not paired", "Put the pad back in pairing mode and tap Pair again."],
+};
+
+function renderPick(k) {
+  const box = $("pick");
+  box.hidden = !k;
+  if (!k) return;
+  const t = PICK_TEXT[k.state === "failed" ? (k.why || "failed") : k.state] || PICK_TEXT.failed;
+  box.className = k.state === "failed" ? "failed" : k.state;
+  $("picktitle").textContent = (k.name || k.addr) + " · " + t[0];
+  $("picktext").textContent = t[1] + (k.state === "pairing" && k.tries > 1 ? " (try " + k.tries + " of 4)" : "");
+}
+
+function renderFound(list, searching) {
+  const ul = $("found"), now = Date.now();
+  ul.replaceChildren();
+  if (!list.length) {
+    if (searching) ul.appendChild(el("li", "waiting", "Nothing found yet. Put your pad in pairing mode (DualShock 4: hold Share + PS until the light flashes)."));
+    return;
+  }
+  for (const f of list) {
+    const li = el("li"), who = el("div", "who"), blocked = f.block !== "";
+    if (blocked) li.className = "blocked";
+    const name = f.name || (f.pending ? "Checking name…" : "Unknown name");
+    const n = el("div", "name", name);
+    if (f.le) n.appendChild(el("span", "tag", "LE"));
+    if (f.paired) n.appendChild(el("span", "tag", "paired before"));
+    const meta = el("div", "meta");
+    if (f.rssi) meta.appendChild(bars(f.rssi));
+    meta.appendChild(document.createTextNode(f.addr));
+    who.append(n, meta);
+    if (f.block === "dualsense") who.appendChild(el("div", "warn", "This is a DualSense, probably your console's own pad. Pairing it here takes it away from the console."));
+    if (f.block === "console") who.appendChild(el("div", "warn", "The console is using this pad (your DualSense?). Pairing it here takes it away from the console."));
+    const busy = picking[f.addr] && now - picking[f.addr] < 15000;
+    const b = el("button", blocked ? "danger" : "primary", busy ? "Pairing…" : blocked ? "Pair anyway" : "Pair");
+    b.disabled = busy;
+    b.onclick = async () => {
+      if (blocked && !confirm("Pair " + name + " (" + f.addr + ") anyway?\n\nIf this is your console's DualSense, it will stop working with the console until you reset it and plug it in with a USB cable.")) return;
+      picking[f.addr] = Date.now();
+      b.disabled = true;
+      b.textContent = "Pairing…";
+      try { await api("POST", "/api/pair?addr=" + f.addr + (blocked ? "&force=1" : "")); }
+      catch (e) { delete picking[f.addr]; b.disabled = false; b.textContent = "Not paired, try again"; return; }
+      refresh();
+    };
+    li.append(who, b);
+    ul.appendChild(li);
+  }
+}
+
+const VPAD_TEXT = {
+  "ready": null,
+  "creating": ["Setting up on the console…", ""],
+  "waiting for a user": ["The console hasn't given this pad to a user yet", "If the console shows \"who is using this controller?\", choose your second user there. Otherwise sign in a second user (Settings → Users) and tap Retry. AnyACE also retries every 10 s."],
+  "no user signed in": ["Not reaching the console: nobody is signed in", "Sign in a second user on the console (Settings → Users), then tap Retry."],
+  "not identified": ["Not reaching the console: the virtual pad could not be identified", "Tap Retry, or switch the pad off and on again."],
+  "refused": ["Not reaching the console: the virtual pad was refused", "Tap Retry; if it keeps failing, see the log."],
+  "virtual pads unavailable": ["Not reaching the console: virtual pads unavailable", "See the log."],
+};
+
+function vpadLine(p) {
+  const t = !p.vpad ? null : p.vpad in VPAD_TEXT ? VPAD_TEXT[p.vpad] : ["Not reaching the console: " + p.vpad, ""];
+  const d = el("div", "vp" + (t && p.vpad !== "creating" ? " bad" : ""));
+  if (t) {
+    d.appendChild(el("b", "", t[0]));
+    if (t[1]) d.appendChild(document.createTextNode(t[1] + " "));
+    if (p.vpad !== "creating") {
+      const b = el("button", "danger", "Retry binding");
+      b.style.marginTop = "8px";
+      b.onclick = async () => {
+        b.disabled = true; b.textContent = "Retrying…";
+        try { const r = await api("POST", "/api/bind?slot=" + p.slot); b.textContent = r.bound ? "Bound ✓" : "Retrying…"; }
+        catch (e) { b.textContent = "Nothing to retry"; }
+        setTimeout(refresh, 1200);
+      };
+      d.appendChild(b);
+    }
+  } else {
+    d.textContent = (p.reports > 0 ? p.reports + " reports received" + (p.rid ? " (type 0x" + p.rid + ")" : "") : "Waiting for the pad's first report…")
+      + (p.other > 0 ? " · " + p.other + " not understood (type 0x" + p.rid_other + ")" : "");
+  }
+  return d;
+}
+
+const USB_COLOURS = { 5: "#ffb020", 6: "#22d3ee", 7: "#a78bfa", 8: "#f472b6" };
+function slotColour(slot) { return slot <= 4 ? "var(--p" + slot + ")" : USB_COLOURS[slot] || "#ffb020"; }
+
+let p1LastMsg = "";
+function renderP1Bar(s) {
+  const bar = $("p1bar"), title = $("p1title"), msg = $("p1msg");
+  const restoreRow = $("p1-restore-row");
+  const p1Slot = s.p1_slot || 0;
+  const p1Pad = p1Slot ? (s.pads || []).find((x) => x.slot === p1Slot) : null;
+  bar.className = "p1bar" + (p1Slot ? " swapped" : "");
+  restoreRow.hidden = !p1Slot;
+  if (p1Slot && p1Pad) {
+    title.innerHTML = "";
+    title.append(el("b", "", "Player 1: "), document.createTextNode("P" + p1Slot + " · " + (p1Pad.type || p1Pad.name || p1Pad.profile) + "  ·  "),
+                 el("b", "", "Player 2: "), document.createTextNode("DualSense"));
+    msg.textContent = p1LastMsg || "Your added controller is Player 1. Unplugging it or clicking Restore returns Player 1 to your DualSense.";
+  } else {
+    title.innerHTML = "";
+    title.append(el("b", "", "Player 1: "), document.createTextNode("DualSense (console default)"));
+    msg.textContent = p1LastMsg || "Tap Make Player 1 on any connected guitar, dance pad, or controller below when a game expects Player 1 input.";
+  }
+}
+
+async function doMakeP1(slot, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "Swapping…"; }
+  try {
+    const r = await api("POST", "/api/p1?slot=" + slot);
+    p1LastMsg = r.message || ("P" + slot + " is now Player 1");
+    await refresh();
+  } catch (e) {
+    if (e.status === 409 && e.data && e.data.need_user2) {
+      const ok = confirm((e.data.message || "Only 1 console user is signed in.") +
+        "\n\nDisconnect your DualSense temporarily so P" + slot + " becomes Player 1 right now?\n(Press PS on your DualSense anytime to reconnect it.)");
+      if (ok) {
+        try {
+          const r2 = await api("POST", "/api/p1?slot=" + slot + "&evict=1");
+          p1LastMsg = r2.message || ("P" + slot + " is now Player 1");
+          await refresh();
+        } catch (e2) {
+          p1LastMsg = (e2.data && e2.data.message) || "Could not swap to Player 1";
+        }
+      } else {
+        p1LastMsg = "Tip: Sign in a 2nd user (Settings → Users) so your DualSense stays connected as Player 2.";
+      }
+    } else {
+      p1LastMsg = (e.data && e.data.message) || "Could not make P" + slot + " Player 1 (wait until pad is ready)";
+    }
+    await refresh();
+  }
+}
+
+async function doRestoreP1(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = "Restoring…"; }
+  try {
+    const r = await api("POST", "/api/p1?restore=1");
+    p1LastMsg = r.message || "DualSense restored as Player 1";
+  } catch (e) {
+    p1LastMsg = (e.data && e.data.message) || "Could not restore Player 1";
+  }
+  if (btn) { btn.disabled = false; btn.textContent = "Restore DualSense as P1"; }
+  await refresh();
+}
+$("p1restore").onclick = () => doRestoreP1($("p1restore"));
+
+function renderPads(pads, p1Slot) {
+  const box = $("pads");
+  box.replaceChildren();
+  const usb = pads.filter((x) => x.usb);
+  $("padcount").textContent = pads.length + " / " + (4 + usb.length);
+  for (let slot = 1; slot <= 4 + usb.length; slot++) {
+    const p = slot <= 4 ? pads.find((x) => x.slot === slot && !x.usb) : usb[slot - 5];
+    if (!p) {
+      const c = el("div", "slot free");
+      c.append(el("div", "p", "P" + slot), el("div", "hint", "Free"));
+      box.appendChild(c);
+      continue;
+    }
+    const c = el("div", "slot" + (p.usb ? " usb" : ""));
+    const pn = el("div", "pname", p.profile), head = el("div", "head");
+    if (p.usb) pn.appendChild(el("span", "tag", "USB"));
+    const isP1 = !!(p.p1 || (p1Slot && p1Slot === p.slot));
+    pn.appendChild(el("span", "p1badge " + (isP1 ? "is-p1" : "is-p2"), isP1 ? "Player 1" : "Player 2"));
+    head.append(el("div", "p", "P" + p.slot), pn);
+    c.appendChild(head);
+    if (p.type) c.appendChild(el("div", "own", p.type));
+    else if (p.name) c.appendChild(el("div", "own", p.name));
+    c.appendChild(el("div", "meta", p.vid + ":" + p.pid + (p.usb ? "" : " · " + p.addr)));
+    const viz = el("div", "viz");
+    viz.append(trigger(p.l2), stick(p.lx, p.ly), stick(p.rx, p.ry), trigger(p.r2));
+    c.appendChild(viz);
+    const btns = el("div", "btns");
+    for (const b of p.buttons) btns.appendChild(el("span", "", NAMES[b] || b));
+    c.appendChild(btns);
+    if (p.battery >= 0) {
+      const bat = el("div", "batt"), bar = el("div"), fill = el("b");
+      fill.style.width = p.battery + "%";
+      bar.appendChild(fill);
+      bat.append(bar, document.createTextNode(p.battery + "%" + (p.charging ? " ⚡" : "")));
+      bat.title = "Battery " + p.battery + "%" + (p.charging ? " (charging)" : "");
+      c.appendChild(bat);
+    }
+    c.appendChild(vpadLine(p));
+    const p1Row = el("div", "acts p1-controls");
+    p1Row.style.gridTemplateColumns = "1fr";
+    const p1b = el("button", "p1btn" + (isP1 ? " active" : ""),
+      isP1 ? "Swap back (DualSense → P1)" : "Make Player 1 (DualSense → P2)");
+    p1b.title = isP1
+      ? "Return Player 1 to your DualSense and move this pad to Player 2"
+      : "Make this controller Player 1 and move your DualSense to Player 2";
+    p1b.disabled = p.vpad !== "ready" && p.vpad !== "waiting for a user" && p.vpad !== "";
+    p1b.onclick = () => isP1 ? doRestoreP1(p1b) : doMakeP1(p.slot, p1b);
+    p1Row.appendChild(p1b);
+    const acts = el("div", "acts"), ps = el("button", "ps", "Press PS"), tb = el("button", "", "Test buttons");
+    const vb = el("button", "", "Test rumble");
+    vb.title = "Both motors for a moment. Games' rumble does not reach pads yet.";
+    vb.onclick = async () => { vb.disabled = true; try { await api("POST", "/api/rumble?slot=" + p.slot); } catch (e) {} setTimeout(() => { vb.disabled = false; }, 800); };
+    const pb = el("button", "", "Probe rumble");
+    pb.title = "Experiment: for 90 s, asks the console what the game wants this pad to do, and logs it. Play something that rumbles meanwhile.";
+    pb.onclick = async () => {
+      if (!confirm("Start the rumble probe on " + (p.name || p.profile) + "? For 90 s AnyACE will keep asking the console for this pad's remote setting and log the answers. Play a part of a game that rumbles meanwhile, then send the log. This is an experiment; it could stop AnyACE.")) return;
+      pb.disabled = true;
+      try { await api("POST", "/api/probe?slot=" + p.slot); } catch (e) { alert("The probe could not start: the call is not on this firmware, or the pad has no virtual pad yet."); }
+      setTimeout(() => { pb.disabled = false; }, 2000);
+    };
+    const rb = el("button", "", "Remap");
+    rb.title = "Pick a game preset or remap individual buttons and axes";
+    rb.onclick = () => openRemapper(p.slot, p);
+    ps.title = "For pads without a PS button (non-PlayStation pads): the same as holding PS";
+    ps.onclick = async () => { try { await api("POST", "/api/ps?slot=" + p.slot); } catch (e) {} };
+    tb.title = "See every button, stick and trigger as the console receives them";
+    tb.onclick = () => openTester(p.slot, p);
+    tb.textContent = "Test";
+    vb.textContent = "Rumble";
+    acts.append(tb, rb, vb);
+    c.appendChild(acts);
+    const acts3 = el("div", "acts");
+    acts3.style.gridTemplateColumns = "1fr";
+    acts3.appendChild(pb);
+    c.appendChild(acts3);
+    if (p.probe) c.appendChild(el("div", "vp", "Rumble probe: " + p.probe));
+    const acts2 = el("div", "acts2");
+    acts2.appendChild(ps);
+    if (!p.usb) {
+      const dc = el("button", "danger", "Disconnect");
+      dc.title = "Drops the Bluetooth link; the pad stays paired and reconnects when switched on";
+      dc.onclick = async () => {
+        if (!confirm("Disconnect " + (p.name || p.profile) + "? It stays paired; switch it on again to reconnect.")) return;
+        dc.disabled = true;
+        try { await api("POST", "/api/disconnect?slot=" + p.slot); } catch (e) {}
+        setTimeout(refresh, 800);
+      };
+      acts2.appendChild(dc);
+    }
+    c.appendChild(acts2);
+    c.appendChild(p1Row);             /* role swap is deliberately below routine controls */
+    box.appendChild(c);
+  }
+}
+
+function renderWired(list) {
+  const ul = $("wired");
+  ul.replaceChildren();
+  $("wiredcount").textContent = list.length ? String(list.length) : "";
+  if (!list.length) { ul.appendChild(el("li", "empty", "None detected. Plug a controller into a USB port of the console.")); return; }
+  const words = { starting: "Detected, starting…", live: "Live", silent: "No input, re-initialising…" };
+  const kinds = { gip: "Xbox One/Series protocol", xinput: "XInput (Xbox 360 style)", receiver: "Xbox 360 wireless receiver", hid: "HID" };
+  for (const u of list) {
+    const li = el("li"), who = el("div", "who");
+    who.append(el("div", "name", (u.name || "USB controller") + " · P" + u.slot),
+      el("div", "meta", (kinds[u.kind] || u.kind || "") + " · " + u.vid + ":" + u.pid + " · " + u.node + (u.reports ? " · " + u.reports + " reports" : "")));
+    li.append(who, el("span", "st " + u.state, words[u.state] || u.state));
+    ul.appendChild(li);
+  }
+}
+
+function renderPaired(list) {
+  const ul = $("paired");
+  ul.replaceChildren();
+  $("pairedcount").textContent = list.length ? String(list.length) : "";
+  if (!list.length) { ul.appendChild(el("li", "empty", "None yet. Search for pads above to pair your first one.")); return; }
+  for (const p of list) {
+    const li = el("li"), who = el("div", "who");
+    who.style.flex = "1";
+    who.append(el("div", "name", p.name || "Unnamed pad"),
+      el("span", "ids", p.addr + " · " + (p.vid === "0000" && p.pid === "0000" ? "?" : p.vid + ":" + p.pid) + (p.le ? " · LE" : "") + (p.connected ? " · connected" : "")));
+    li.append(el("span", "dot" + (p.connected ? " on" : "")), who);
+    const f = el("button", "danger", "Forget");
+    f.onclick = async () => {
+      if (!confirm("Forget " + (p.name || p.addr) + "? You will have to pair it again.")) return;
+      try { await api("POST", "/api/forget?addr=" + p.addr); } catch (e) {}
+      refresh();
+    };
+    li.appendChild(f);
+    ul.appendChild(li);
+  }
+}
+
+async function refresh() {
+  try {
+    const s = await api("GET", "/api/state");
+    const searching = s.pairing > 0;
+    $("ver").textContent = "v" + s.version;
+    $("status").textContent = s.bluetooth === "trying" ? "Starting Bluetooth…" : s.running ? "Running" : "No Bluetooth";
+    $("status").className = s.running ? "on" : "off";
+    $("pairinfo").textContent = searching
+      ? "Searching… put your pad in pairing mode, then tap Pair on it below."
+      : "Press Search, then put your pad in pairing mode.";
+    $("btfail").hidden = s.bluetooth !== "failed";
+    $("btreason").textContent = s.reason || "";
+    $("pair").disabled = searching || s.bluetooth !== "ok";
+    $("pair").textContent = searching ? "Searching…" : "Search for pads (60 s)";
+    renderRing(s.pairing, searching);
+    renderPick(s.pick);
+    renderFound(s.found || [], searching);
+    renderP1Bar(s);
+    renderPads(s.pads, s.p1_slot || 0);
+    renderWired(s.wired || []);
+    renderPaired(s.paired);
+  } catch (e) {
+    $("status").textContent = "No connection";
+    $("status").className = "off";
+  }
+}
+
+/* ---- settings ---- */
+let settingsLoaded = false, settingsSaving = false, settingsSaveAgain = false;
+async function loadSettings() {
+  try {
+    const s = await api("GET", "/api/settings");
+    document.querySelectorAll('input[name="auto_ps"]').forEach((r) => { r.checked = r.value === (s.auto_ps ? "1" : "0"); });
+    /* Firmware before guitar startup settings has no fields: fail safe to
+     * menu mode rather than silently restoring an always-left game map. */
+    $("set-ps2-sg-menu").value = (s.ps2_sg_menu === false || s.ps2_sg_menu === 0) ? "0" : "1";
+    $("set-wii-lp-menu").value = (s.wii_lp_menu === false || s.wii_lp_menu === 0) ? "0" : "1";
+    $("set-ps2-sg-menu").onchange = saveSettings;
+    $("set-wii-lp-menu").onchange = saveSettings;
+    const box = $("set-user");
+    box.replaceChildren();
+    const mk = (value, text, hint) => {
+      const l = el("label"), r = el("input");
+      r.type = "radio"; r.name = "bind_user"; r.value = value; r.checked = s.bind_user === value;
+      l.append(r, document.createTextNode(text));
+      if (hint) l.appendChild(el("span", "hint", hint));
+      r.onchange = saveSettings;
+      box.appendChild(l);
+    };
+    mk("auto", "The console's choice", "(the console's owner if signed in, else whoever is)");
+    for (const u of s.users) mk(u.id, u.name, u.initial ? "(console owner)" : "");
+    if (!s.users.length) box.appendChild(el("span", "hint", "Nobody is signed in on the console right now."));
+    document.querySelectorAll('input[name="auto_ps"]').forEach((r) => { r.onchange = saveSettings; });
+    settingsLoaded = true;
+  } catch (e) {
+    $("set-user").replaceChildren(el("span", "hint", "Settings unavailable."));
+  }
+}
+async function saveSettings() {
+  /* Do not drop a second dropdown change made while the first request is in
+   * flight. The next pass reads both values again, so the independent guitar
+   * settings cannot overwrite one another with stale query parameters. */
+  if (settingsSaving) { settingsSaveAgain = true; return; }
+  settingsSaving = true;
+  try {
+    do {
+      settingsSaveAgain = false;
+      const ps = document.querySelector('input[name="auto_ps"]:checked'), u = document.querySelector('input[name="bind_user"]:checked');
+      const ps2Menu = $("set-ps2-sg-menu").value, wiiMenu = $("set-wii-lp-menu").value;
+      $("setstatus").textContent = "Saving…";
+      try {
+        await api("POST", "/api/settings?auto_ps=" + (ps ? ps.value : 0) +
+                  "&bind_user=" + encodeURIComponent(u ? u.value : "auto") +
+                  "&ps2_sg_menu=" + ps2Menu + "&wii_lp_menu=" + wiiMenu);
+        $("setstatus").textContent = "Saved ✓ · settings applied to connected pads now" +
+          (u && u.value !== "auto" ? " · connected pads are being given to that user" : "");
+      } catch (e) { $("setstatus").textContent = "Not saved"; }
+    } while (settingsSaveAgain);
+  } finally { settingsSaving = false; }
+}
+loadSettings();
+setInterval(() => { if (!settingsLoaded) loadSettings(); }, 5000);
+
+$("retry").onclick = async () => { try { await api("POST", "/api/retry"); } catch (e) {} refresh(); };
+$("pair").onclick = async () => { try { await api("POST", "/api/pair"); } catch (e) {} refresh(); };
+$("exit").onclick = () => {
+  /* Only leaves the page: AnyACE keeps running. Browsers refuse to close a page they did
+     not open from a script, so fall back to going back, then say how to leave. */
+  try { window.close(); } catch (e) {}
+  setTimeout(() => { if (history.length > 1) history.back(); }, 250);
+  setTimeout(() => { $("exithint").textContent = "If it did not close, press the PS button on your pad to go back to the console menu."; }, 800);
+};
+$("stop").onclick = async () => {
+  if (!confirm("Shut down AnyACE? Connected pads will be disconnected.")) return;
+  try { await api("POST", "/api/stop"); } catch (e) {}
+  $("status").textContent = "Stopping";
+};
+$("clearlog").onclick = async () => {
+  if (!confirm("Clear the log? Keep it if you still need to send it for a problem.")) return;
+  try { await api("POST", "/api/log/clear"); } catch (e) { return; }
+  const pre = $("log");
+  if (!pre.hidden) { try { pre.textContent = await api("GET", "/api/log"); } catch (e) {} }
+};
+$("showlog").onclick = async () => {
+  const pre = $("log");
+  if (!pre.hidden) { pre.hidden = true; $("showlog").textContent = "Show log"; return; }
+  try { pre.textContent = await api("GET", "/api/log"); } catch (e) { return; }
+  pre.hidden = false;
+  pre.scrollTop = pre.scrollHeight;
+  $("showlog").textContent = "Hide log";
+};
+
+/* ---- button test ---- */
+const TEST_BUTTONS = ["cross", "circle", "square", "triangle", "up", "down", "left", "right", "l1", "r1", "l2", "r2",
+  "l3", "r3", "options", "create", "ps", "touchpad"];
+const STICK_R = 25;             /* how far a cap moves from the centre, in diagram units */
+let test = null, testTimer = 0, testBusy = false, testOpener = null;
+
+function openTester(slot, p) {
+  test = { slot, addr: p.addr, seen: {}, lo: { lx: 255, ly: 255, rx: 255, ry: 255 },
+           hi: { lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0 } };
+  testOpener = document.activeElement;
+  $("tpanel").style.setProperty("--c", slotColour(slot));
+  $("tslot").textContent = "P" + slot;
+  $("ttitle").textContent = "Test buttons · " + p.profile;
+  $("tester").hidden = false;
+  document.body.style.overflow = "hidden";
+  renderTester(p);
+  $("tclose").focus();
+  testTimer = setInterval(pollTester, 100);
+}
+
+function closeTester() {
+  clearInterval(testTimer);
+  test = null;
+  $("tester").hidden = true;
+  document.body.style.overflow = "";
+  if (testOpener && testOpener.focus) testOpener.focus();
+}
+
+async function pollTester() {
+  if (!test || testBusy) return;
+  testBusy = true;
+  try {
+    const s = await api("GET", "/api/state");
+    if (test) renderTester((s.pads || []).find((x) => x.slot === test.slot && x.addr === test.addr));
+  } catch (e) {}
+  testBusy = false;
+}
+
+function moveStick(id, x, y) {
+  const c = $("c-" + id), cx = +$("b-" + id + "3").getAttribute("cx"), cy = +$("b-" + id + "3").getAttribute("cy");
+  c.setAttribute("cx", cx + (x - 128) / 128 * STICK_R);
+  c.setAttribute("cy", cy + (y - 128) / 128 * STICK_R);
+  const g = $("g-" + id), lo = test.lo, hi = test.hi;
+  const x0 = cx + (lo[id + "x"] - 128) / 128 * STICK_R, y0 = cy + (lo[id + "y"] - 128) / 128 * STICK_R;
+  g.setAttribute("x", x0);
+  g.setAttribute("y", y0);
+  g.setAttribute("width", Math.max(0, (hi[id + "x"] - lo[id + "x"]) / 128 * STICK_R));
+  g.setAttribute("height", Math.max(0, (hi[id + "y"] - lo[id + "y"]) / 128 * STICK_R));
+}
+
+function renderTester(p) {
+  $("tgone").hidden = !!p;
+  if (!p) return;
+  const on = {};
+  for (const b of p.buttons) { on[b] = true; test.seen[b] = true; }
+  for (const k of ["lx", "ly", "rx", "ry"]) {
+    test.lo[k] = Math.min(test.lo[k], p[k]);
+    test.hi[k] = Math.max(test.hi[k], p[k]);
+  }
+  test.hi.l2 = Math.max(test.hi.l2, p.l2);
+  test.hi.r2 = Math.max(test.hi.r2, p.r2);
+  document.querySelectorAll("#tester [data-b]").forEach((e) => e.classList.toggle("on", !!on[e.dataset.b]));
+  $("b-l3").classList.toggle("on", !!on.l3);
+  $("b-r3").classList.toggle("on", !!on.r3);
+  moveStick("l", p.lx, p.ly);
+  moveStick("r", p.rx, p.ry);
+  $("t-l2").setAttribute("width", p.l2 / 255 * 120);
+  $("t-r2").setAttribute("width", p.r2 / 255 * 120);
+
+  const full = (k) => test.lo[k] <= 12 && test.hi[k] >= 243;
+  const ok = (id, yes, done, todo) => { $(id).textContent = yes ? "✓ " + done : todo; $(id).className = "ok" + (yes ? " yes" : ""); };
+  $("v-l").textContent = "X " + p.lx + " · Y " + p.ly;
+  $("v-r").textContent = "X " + p.rx + " · Y " + p.ry;
+  ok("o-l", full("lx") && full("ly"), "Full range", "Move it all the way round");
+  ok("o-r", full("rx") && full("ry"), "Full range", "Move it all the way round");
+  $("v-l2").textContent = p.l2 + " / 255";
+  $("v-r2").textContent = p.r2 + " / 255";
+  ok("o-l2", test.hi.l2 >= 250, "Full press", "Press it all the way");
+  ok("o-r2", test.hi.r2 >= 250, "Full press", "Press it all the way");
+
+  const chips = $("tchips");
+  chips.replaceChildren();
+  let n = 0;
+  for (const b of TEST_BUTTONS) {
+    const done = !!test.seen[b];
+    if (done) n++;
+    chips.appendChild(el("span", (done ? "done" : "") + (on[b] ? " now" : ""), NAMES[b] || b));
+  }
+  $("tcount").textContent = n + " / " + TEST_BUTTONS.length;
+}
+
+/* ---- remap editor & researched game presets ---- */
+const REMAP_NAMES = ["cross", "circle", "square", "triangle", "l1", "r1", "l2", "r2", "l3", "r3",
+  "up", "down", "left", "right", "options", "create", "ps", "touchpad"];
+const REMAP_NONE = 18;
+const AXIS_NAMES = ["lx", "ly", "rx", "ry"];
+const AXIS_LABELS = ["Left X", "Left Y", "Right X", "Right Y"];
+const WHAMMY_MODES = ["none", "r2_to_ly_up", "r2_to_rx", "ly_up_to_r2", "ly_up_to_rx", "r2_to_ry_up"];
+const AXIS_TARGETS = [
+  { v: "lx", label: "Left X" }, { v: "ly", label: "Left Y" },
+  { v: "rx", label: "Right X" }, { v: "ry", label: "Right Y" },
+  { v: "none", label: "Nothing" },
+  ...REMAP_NAMES.map((n) => ({ v: n, label: (NAMES[n] || n) + (n === "l2" || n === "r2" ? " (trigger)" : " (button)") })),
+];
+
+/* Helper to build a one-line remap query from sparse button/flag overrides.
+ * neutral:true starts every button at REMAP_NONE for the safe-menu presets;
+ * game presets omit it and start from the identity map plus explicit overrides. */
+function buildPresetQuery(spec) {
+  const to = REMAP_NAMES.map((_, i) => spec.neutral ? REMAP_NONE : i);
+  /* Presets never send Create (the PS5 screenshot button). */
+  to[REMAP_NAMES.indexOf("create")] = REMAP_NONE;
+  if (spec.to) {
+    for (const [fromName, toName] of Object.entries(spec.to)) {
+      const fi = REMAP_NAMES.indexOf(fromName);
+      const ti = toName === "none" ? REMAP_NONE : REMAP_NAMES.indexOf(toName);
+      if (fi >= 0 && ti >= 0) to[fi] = ti;
+    }
+  }
+  const ax = spec.ax || AXIS_NAMES;
+  return "m=" + to.map((t, i) => i + "." + t).join(",") +
+    ";sw=" + (spec.sw ? 1 : 0) +
+    ";al=" + (spec.al ? 1 : 0) +
+    ";aru=" + (spec.aru ? 1 : 0) +
+    ";wh=" + (spec.wh || "none") +
+    ";ilx=" + (spec.ilx ? 1 : 0) + ";ily=" + (spec.ily ? 1 : 0) +
+    ";irx=" + (spec.irx ? 1 : 0) + ";iry=" + (spec.iry ? 1 : 0) +
+    ";ax=" + ax.join(",");
+}
+
+/* Ready-made game presets grouped by connected controller family: 18 visible
+ * choices and 21 canonical+alias IDs. All four GH1/GH2 guitar game presets
+ * include the requested menu/Star Power routes; other original queries/specs
+ * are unchanged. Each guitar also offers a persistent safe-menu preset.
+ * Three additional hidden aliases preserve the former duplicate IDs/queries.
+ * PS1/PS2 adapters always use clean 1:1 Controller wire pass-through:
+ * Green=R2, Red=Circle, Yellow=Triangle, Blue=Cross, Orange=Square,
+ * Strum=Up/Down, Tilt=L2, Start=Options, Select=touchpad, SG Guitar ID=Left,
+ * Whammy=Left Stick Y up. Presets only supply per-pad remap queries. */
+const GAME_PRESETS = {
+  ps2_sg: [
+    {
+      id: "ps2_sg_gh1",
+      name: "PS2 GH1 — Strum (manual D-pad · Left held)",
+      info: "PS2 Gibson SG GH1 manual-strum: Green→R2, Red→○, Yellow→△, Blue→✕, Orange→□; D-pad Up/Down strum and menu navigation; Whammy routing=None (pass-through default), so native Left Stick Y whammy passes through; Tilt(L2)/Star Power→touchpad; Start→OPTIONS; Select→PS. Left is held for GH1 guitar mode. Apply before launching/restarting and use the emulator's Guitar input. The updated menu/Star Power routes still need hardware confirmation.",
+      spec: { to: { up: "up", down: "down", l2: "touchpad", touchpad: "ps" }, al: 1 }
+    },
+    {
+      id: "ps2_sg_gh2",
+      name: "PS2 GH1–GH3 — Tap to strum (auto-strum)",
+      info: "PS2 Gibson SG tap-to-strum for GH1–GH3: Green→L2, Red→L1, Yellow→R1, Blue→R2, Orange→✕; each fret plays without the strum bar. Strum Up/Down→↑/↓ for menu navigation, Tilt(L2)/Star Power→touchpad, Select→PS, Whammy→Left Stick Y up, full trigger pressure, and no held Left. Apply before launching/restarting and use Controller/DualShock 2 input. The updated menu/Star Power routes still need hardware confirmation.",
+      spec: { to: { r2: "l2", circle: "l1", triangle: "r1", cross: "r2", square: "cross", up: "up", down: "down", left: "none", l2: "touchpad", touchpad: "ps" } }
+    },
+    {
+      id: "ps2_sg_safe_menu",
+      name: "Safe menu navigation — Persistent saved profile",
+      info: "Automatic connect/replug navigation remains temporary. Select this preset and press Apply & Save only when you intentionally want Safe menu navigation to become the persistent saved profile, replacing the current game map. This is the same map as temporary navigation: Strum Up/Down=Up/Down; Green=Cross/Accept; Red=Circle/Reject; Yellow=Triangle; Blue=Left; Orange=Right; Start=Options; Select=PS (instead of touchpad). Other buttons and analog axes are neutral.",
+      spec: { neutral: true, to: { up: "up", down: "down", r2: "cross", circle: "circle", triangle: "triangle", cross: "left", square: "right", options: "options", touchpad: "ps" }, ax: ["none", "none", "none", "none"] }
+    }
+  ],
+  wii_lp: [
+    {
+      id: "wii_lp_ps2_gh1_manual",
+      name: "PS2 GH1 — Strum (Wii Les Paul · Left held)",
+      info: "Wii Les Paul GH1 manual-strum: Green(Square)→R2 with full pressure, Red(Cross)→○, Yellow(Create)→△, Blue(Options)→✕, Orange(Circle)→□; Strum Up(L2)→↑ and Strum Down(Triangle)→↓ for strum/menu navigation; Plus(L1)→OPTIONS, Minus(R1)→PS, dedicated PB(R3)/Star Power→touchpad. Whammy routing=None (pass-through default setting); the separate R2-source button/trigger mapping stays suppressed, so analog whammy is not emitted as R2 or Left Stick Y. Fallback R2 is not mapped to touchpad. Left is held; use Guitar input. The previous fret/strum map was hardware-confirmed, but these updated menu/Star Power/whammy routes still need confirmation.",
+      spec: { to: { square: "r2", cross: "circle", create: "triangle", options: "cross", circle: "square", l2: "up", triangle: "down", l1: "options", r1: "ps", r2: "none", r3: "touchpad" }, wh: "none", al: 1 }
+    },
+    {
+      id: "wii_lp_ps2_auto",
+      name: "PS2 GH1–GH3 — Tap to strum (Wii Les Paul)",
+      info: "Wii Les Paul tap-to-strum for GH1–GH3: Green(Square)→L2, Red(Cross)→L1, Yellow(Create)→R1, Blue(Options)→R2, Orange(Circle)→✕; each fret plays without the strum bar. Strum Up(L2)→↑ and Strum Down(Triangle)→↓ for menu navigation; Plus(L1)→OPTIONS, Minus(R1)→PS, dedicated PB(R3)/Star Power→touchpad. Fallback digital R2 stays suppressed and is not Star Power; analog R2 whammy→Left Stick Y up without emitting touchpad from analog travel alone. No held Left; use Controller/DualShock 2 input. Hardware confirmation is still needed for this tap path and the updated routes.",
+      spec: { to: { square: "l2", cross: "l1", create: "r1", options: "r2", circle: "cross", l2: "up", triangle: "down", l1: "options", r1: "ps", r2: "none", r3: "touchpad" }, wh: "r2_to_ly_up" }
+    },
+    {
+      id: "wii_lp_safe_menu",
+      name: "Safe menu navigation — Persistent saved profile",
+      info: "Automatic connect/replug navigation remains temporary. Select this preset and press Apply & Save only when you intentionally want Safe menu navigation to become the persistent saved profile, replacing the current game map. This is the same map as temporary navigation: Strum Up/Down=Up/Down; Green=Cross/Accept; Red=Circle/Reject; Yellow=Triangle; Blue=Left; Orange=Right; Plus=Options; Minus and dedicated PB/Select=PS (instead of touchpad). Analog stick X/Y passes through as Left Stick X/Y, centered at rest; it does not generate D-pad buttons. Other buttons, Right X/Y, triggers, and whammy/R2 are neutral.",
+      spec: { neutral: true, to: { l2: "up", triangle: "down", square: "cross", cross: "circle", create: "triangle", options: "left", circle: "right", l1: "options", r1: "ps", r3: "ps" }, ax: ["lx", "ly", "none", "none"] }
+    }
+  ],
+  ps2_ddr: [
+    {
+      id: "ps2_ddr_ps2",
+      name: "PS2 Konami DDR — PS2 / PS3 / Xbox 360 / RetroArch (pass-through)",
+      info: "Combined pass-through profile for PS2 DDR (DDRMAX / MAX2 / Extreme / SuperNOVA / X / X2), PS3, Xbox 360, RetroArch, and StepMania. Arrows→↑/↓/←/→, Confirm→X & ○, Cancel→△ & □, Start→OPTIONS, Select→touchpad click. The former native-PS2 and PS3/Xbox 360 entries had identical queries, so they are now one choice; no instrument/Controller toggle is needed.",
+      spec: {}
+    },
+    {
+      id: "ps2_ddr_wii_gc",
+      name: "PS2 Konami Mat → Wii/GC DDR (Mario Mix / Hottest Party 1–5 · Dolphin / Porpoise)",
+      info: "Maps Konami PS2 DDR mat to Dolphin/Porpoise GameCube DDR: Arrows→↑/↓/←/→, Top-Right (○) & Bottom-Right (X)→○ (GC A / Confirm), Top-Left (□) & Bottom-Left (△)→X (GC B / Cancel), Start→OPTIONS (+), Select→R1 (GC Z / -).",
+      spec: { to: { cross: "circle", circle: "circle", square: "cross", triangle: "cross", touchpad: "r1" } }
+    },
+    {
+      id: "ps2_ddr_wii_classic",
+      name: "Wii — DDR Hottest Party (Classic Controller / Wiimote Mode)",
+      info: "Maps Konami PS2 DDR mat to Wii Classic/Wiimote DDR mode: Arrows→↑/↓/←/→, ○/X→○ (A / Confirm), □/△→X (B / Cancel), Start→OPTIONS (+), Select→touchpad click (-).",
+      spec: { to: { cross: "circle", circle: "circle", square: "cross", triangle: "cross" } }
+    }
+  ],
+  wii_gc_ddr: [
+    {
+      id: "gc_ddr_wii_gc",
+      name: "Wii/GC Konami DDR — Native Wii/GC (Mario Mix / Hottest Party 1–5 · Dolphin / Porpoise)",
+      info: "Native Wii/GC Konami mat: Arrows→↑/↓/←/→, A→○ (GC A / Confirm), B→X (GC B / Cancel), Z→R1 (GC Z / -), Start→OPTIONS (+). Select this profile under Wii / GameCube Konami DDR Dance Mat.",
+      spec: {}
+    },
+    {
+      id: "gc_ddr_ps2",
+      name: "Wii/GC Konami Mat → PS2 DDR (DDRMAX–X2 · PS5SX2 / RetroArch)",
+      info: "Maps Wii/GC DDR mat to PS2 DDR: Arrows→↑/↓/←/→, A (top-right)→X (PS2 Confirm), B (top-left)→△ (PS2 Cancel), Z (-)→touchpad click (PS2 Select), Start (+)→OPTIONS (PS2 Start).",
+      spec: { to: { circle: "cross", cross: "triangle", r1: "touchpad" } }
+    },
+    {
+      id: "gc_ddr_wii_classic",
+      name: "Wii — DDR Hottest Party (Classic Controller / Wiimote Mode)",
+      info: "Maps Wii/GC DDR mat to Wii Classic/Wiimote mode: Arrows→↑/↓/←/→, A→○ (Confirm), B→X (Cancel), Z→touchpad click (-), Start→OPTIONS (+).",
+      spec: { to: { r1: "touchpad" } }
+    },
+    {
+      id: "gc_ddr_ps3_x360",
+      name: "PS3 / Xbox 360 / RetroArch — DDR & StepMania",
+      info: "Arrows→↑/↓/←/→, A→X (Confirm), B→○ (Cancel), Z→touchpad click (Select), Start→OPTIONS (Start).",
+      spec: { to: { circle: "cross", cross: "circle", r1: "touchpad" } }
+    }
+  ],
+  wii_drum: [
+    {
+      id: "wii_drum_default",
+      name: "Wii / Dolphin — Guitar Hero & Rock Band Drums (Default)",
+      info: "Default Wii drum kit: Green→X, Red→○, Yellow→△, Blue→□, Orange→L1, Kick→L3, Plus→OPTIONS, Minus unmapped.",
+      spec: {}
+    },
+    {
+      id: "wii_drum_rpcs3",
+      name: "PS2 / PS3 (RPCS3) — Guitar Hero & Rock Band Drums",
+      info: "Combined PS2 and RPCS3 drum profile; the two former entries had identical queries. Green→X, Red→○, Yellow→△, Blue→□, Orange cymbal→R1, Kick pedal→L1, Plus→OPTIONS, Minus unmapped.",
+      spec: { to: { l1: "r1", l3: "l1" } }
+    }
+  ],
+  generic: [
+    { id: "gen_default", name: "Default / PS2 Guitar Hero gamepad auto-strum (pass-through)", info: "Combined identity profile; the former Default and PS2 gamepad entries had identical queries. All buttons and sticks pass through unchanged except Create (screenshot), which is removed. A standard pad already lands on PS2 Guitar Hero's gamepad frets (Green=L2, Red=L1, Yellow=R1, Blue=R2, Orange=X), so the same mapping provides auto-strum on each fret; every trigger press carries full pressure.", spec: {} },
+    { id: "gen_ps2_gh1", name: "PS2 — Guitar Hero 1 / GH3 / RB (Always hold D-Pad Left)", info: "Holds D-Pad Left constantly so PS2 Guitar Hero titles recognize the controller as a guitar.", spec: { al: 1 } },
+    { id: "gen_wii_gh", name: "Wii — Guitar Hero / Rock Band (Always hold Right Stick Up)", info: "Holds Right Stick UP constantly for Wii Guitar Hero games.", spec: { aru: 1 } }
+  ]
+};
+
+/* Hidden compatibility aliases for the three consolidated duplicate choices.
+ * Their original IDs, names, information, specs, and queries remain available
+ * to regression tools and findPreset(), but populatePresets() never renders
+ * them and query auto-matching never selects them. */
+const PRESET_ALIASES = {
+  ps2_ddr: [
+    {
+      id: "ps2_ddr_ps3_x360",
+      aliasOf: "ps2_ddr_ps2",
+      name: "PS3 / Xbox 360 / RetroArch — DDR & StepMania",
+      info: "Clean 1:1 arrows, face confirm/cancel, Start and Select for PS3, Xbox 360, and StepMania.",
+      spec: {}
+    }
+  ],
+  wii_drum: [
+    {
+      id: "wii_drum_ps2",
+      aliasOf: "wii_drum_rpcs3",
+      name: "PS2 — Guitar Hero & Rock Band Drums",
+      info: "PS2 drum mapping: Green→X, Red→○, Yellow→△, Blue→□, Orange→R1, Kick→L1, Plus→OPTIONS, Minus unmapped.",
+      spec: { to: { l1: "r1", l3: "l1" } }
+    }
+  ],
+  generic: [
+    {
+      id: "gen_ps2_gamepad",
+      aliasOf: "gen_default",
+      name: "PS2 — Guitar Hero gamepad auto-strum (standard pad)",
+      info: "A standard pad already lands on Guitar Hero's gamepad frets (Green=L2, Red=L1, Yellow=R1, Blue=R2, Orange=X, auto-strum on each fret) — unchanged is all it needs; every trigger press carries full pressure.",
+      spec: {}
+    }
+  ]
+};
+
+function allPresetEntries(fam) {
+  return (GAME_PRESETS[fam] || []).concat(PRESET_ALIASES[fam] || []);
+}
+
+function findPreset(fam, id) {
+  const pr = allPresetEntries(fam).find((x) => x.id === id);
+  if (!pr || !pr.aliasOf) return pr || null;
+  return (GAME_PRESETS[fam] || []).find((x) => x.id === pr.aliasOf) || pr;
+}
+
+function detectControllerFamily(p) {
+  if (!p) return "generic";
+  const t = (p.type || "").toLowerCase();
+  const vid = (p.vid || "").toLowerCase();
+  const pid = parseInt(p.pid || "0", 16);
+  if (t.includes("wii guitar")) return "wii_lp";
+  if (t.includes("wii drum")) return "wii_drum";
+  if (t.includes("gamecube") || t.includes("ddr mat")) return "wii_gc_ddr";
+  if (t.includes("classic")) return "wii_gc_ddr";
+  /* These are positive non-guitar answers, not a reason to use the adapter
+   * PID's guitar default. Keep this list in sync with remap.c's startup
+   * policy; ambiguous PSX pad answers still use the PS2 SG fallback below. */
+  if (t.includes("wii turntable") || t.includes("nunchuk") ||
+      t.includes("n64 controller") || t.includes("psx negcon")) return "generic";
+  const psxAdapter = vid === "289b" && pid >= 0x0044 && pid <= 0x0047;
+  if (t.startsWith("psx ") && !psxAdapter) return "generic";
+  if (vid === "289b") {
+    if (pid >= 0x0044 && pid <= 0x0047) return "ps2_sg";
+    if ((pid >= 0x0028 && pid <= 0x002c) || (pid >= 0x0080 && pid <= 0x0083)) return "wii_lp";
+    if (pid === 0x0017 || pid === 0x001d || (pid >= 0x0020 && pid <= 0x0022) ||
+        (pid >= 0x0030 && pid <= 0x003d) || (pid >= 0x0060 && pid <= 0x0065) || (pid >= 0x0090 && pid <= 0x0095))
+      return "wii_gc_ddr";
+  }
+  return "generic";
+}
+
+let remap = null, remapTimer = 0, remapBusy = false, remapOpener = null;
+
+function renderStartupBanner() {
+  const box = $("r-startup");
+  if (!remap || !remap.startupMenu) {
+    box.hidden = true;
+    box.textContent = "";
+    $("rsave").textContent = "Save";
+    return;
+  }
+  const ps2 = remap.startupFamily === "ps2_sg";
+  const wii = remap.startupFamily === "wii_lp";
+  const controls = ps2
+    ? "Strum Up/Down = Up/Down; Green = Cross/Accept; Red = Circle/Reject; Yellow = Triangle; Blue = Left; Orange = Right; Start = Options; Select = PS (not touchpad)."
+    : wii
+      ? "Strum Up/Down = Up/Down; Green = Cross/Accept; Red = Circle/Reject; Yellow = Triangle; Blue = Left; Orange = Right; Plus = Options; Minus and dedicated PB/Select = PS (not touchpad); analog stick = Left Stick X/Y."
+      : "Use the guitar's Strum/fret controls to navigate; unused controls and whammy are neutral.";
+  box.textContent = "Temporary menu mode is active on this connection. " + controls +
+    " The editor below shows your saved game remap, not the temporary menu; connecting has not overwritten it. " +
+    "Choose a game preset and press Apply & Save (or save the displayed game map) to switch immediately. " +
+    "Safe menu navigation is also a selectable persistent preset; applying it intentionally saves that menu. " +
+    "Ordinary automatic connection/replug navigation remains temporary and follows Settings.";
+  box.hidden = false;
+  $("rsave").textContent = "Save game map & exit menu";
+}
+
+function remapQuery() {
+  const m = [];
+  for (let i = 0; i < REMAP_NAMES.length; i++) m.push(i + "." + $("r-" + i).value);
+  const b = (id) => ($(id).checked ? 1 : 0);
+  const ax = AXIS_NAMES.map((_, i) => $("a-" + i).value).join(",");
+  const wh = $("r-wh").value || "none";
+  return "m=" + m.join(",") + ";sw=" + b("r-sw") + ";al=" + b("r-al") + ";aru=" + b("r-aru") + ";wh=" + wh +
+    ";ilx=" + b("r-ilx") + ";ily=" + b("r-ily") + ";irx=" + b("r-irx") + ";iry=" + b("r-iry") + ";ax=" + ax;
+}
+
+function remapFill(q) {
+  const parts = Object.fromEntries(q.split(";").filter(Boolean).map((kv) => kv.split("=")));
+  for (let i = 0; i < REMAP_NAMES.length; i++) $("r-" + i).value = String(i);
+  for (const pair of (parts.m || "").split(",").filter(Boolean)) {
+    const [from, to] = pair.split(".").map(Number);
+    if (from >= 0 && from < REMAP_NAMES.length) $("r-" + from).value = String(to);
+  }
+  $("r-sw").checked = parts.sw === "1";
+  $("r-al").checked = parts.al === "1";
+  $("r-aru").checked = parts.aru === "1";
+  $("r-wh").value = parts.wh && WHAMMY_MODES.includes(parts.wh) ? parts.wh : "none";
+  $("r-ilx").checked = parts.ilx === "1"; $("r-ily").checked = parts.ily === "1";
+  $("r-irx").checked = parts.irx === "1"; $("r-iry").checked = parts.iry === "1";
+  const axParts = parts.ax ? parts.ax.split(",") : [];
+  for (let i = 0; i < AXIS_NAMES.length; i++) {
+    const v = axParts[i];
+    $("a-" + i).value = v && AXIS_TARGETS.some((t) => t.v === v) ? v : AXIS_NAMES[i];
+  }
+  remapMark();
+}
+
+function remapMark() {
+  for (let i = 0; i < REMAP_NAMES.length; i++) $("r-" + i).classList.toggle("changed", $("r-" + i).value !== String(i));
+  for (let i = 0; i < AXIS_NAMES.length; i++) $("a-" + i).classList.toggle("changed", $("a-" + i).value !== AXIS_NAMES[i]);
+  $("r-wh").classList.toggle("changed", $("r-wh").value !== "none");
+}
+
+function selectedPresetObj() {
+  const fam = $("r-ctrl").value;
+  const id = $("r-preset").value;
+  return findPreset(fam, id);
+}
+
+/* Decoder metadata is deliberately independent of the family label: the
+ * existing detector also groups Classic Controllers with this family. Only an
+ * explicitly chosen Wii/GC Konami DDR preset may request the GC report layout. */
+function decoderForPreset(pr) {
+  return pr && pr.id.startsWith("gc_ddr_") ? "gc" : "";
+}
+
+function renderPresetInfo() {
+  const p = selectedPresetObj();
+  const box = $("r-preset-info");
+  if (!p) {
+    box.textContent = "Custom binding — pick a preset above to load researched defaults, or edit any row below.";
+    return;
+  }
+  box.innerHTML = "";
+  box.append(el("b", "", p.name + ": "), document.createTextNode(p.info));
+}
+
+function populatePresets(fam, matchQuery) {
+  const sel = $("r-preset");
+  sel.replaceChildren();
+  const customOpt = el("option", "", "— Custom / current mapping —");
+  customOpt.value = "";
+  sel.appendChild(customOpt);
+  let matchedId = "";
+  /* Only canonical visible profiles are rendered and auto-matched. Hidden
+   * compatibility aliases never replace the first/native Konami profile. */
+  for (const pr of (GAME_PRESETS[fam] || [])) {
+    const o = el("option", "", pr.name);
+    o.value = pr.id;
+    sel.appendChild(o);
+    if (matchQuery && !matchedId && buildPresetQuery(pr.spec) === matchQuery) matchedId = pr.id;
+  }
+  sel.value = matchedId;
+  renderPresetInfo();
+}
+
+function buildRemapRows() {
+  const box = $("rrows");
+  if (box.children.length) return;
+  for (let i = 0; i < REMAP_NAMES.length; i++) {
+    const row = el("div", "rrow"), sel = el("select");
+    row.id = "rrow-" + i;
+    sel.id = "r-" + i;
+    for (let j = 0; j <= REMAP_NONE; j++) {
+      const o = el("option", "", j === REMAP_NONE ? "nothing" : (NAMES[REMAP_NAMES[j]] || REMAP_NAMES[j]) + (j === i ? " (default)" : ""));
+      o.value = String(j);
+      sel.appendChild(o);
+    }
+    sel.onchange = () => { $("r-preset").value = ""; remapMark(); renderPresetInfo(); };
+    row.append(el("span", "src", NAMES[REMAP_NAMES[i]] || REMAP_NAMES[i]), el("span", "arrow", "→"), sel);
+    box.appendChild(row);
+  }
+  const axes = $("raxis");
+  for (let i = 0; i < AXIS_NAMES.length; i++) {
+    const row = el("div", "rrow"), sel = el("select");
+    row.id = "raxis-" + i;
+    sel.id = "a-" + i;
+    sel.setAttribute("aria-label", AXIS_LABELS[i]);
+    for (const t of AXIS_TARGETS) {
+      const o = el("option", "", t.label + (t.v === AXIS_NAMES[i] ? " (default)" : ""));
+      o.value = t.v;
+      sel.appendChild(o);
+    }
+    sel.onchange = () => { $("r-preset").value = ""; remapMark(); renderPresetInfo(); };
+    row.append(el("span", "src", AXIS_LABELS[i]), el("span", "arrow", "→"), sel);
+    axes.appendChild(row);
+  }
+  $("r-wh").onchange = () => { $("r-preset").value = ""; remapMark(); renderPresetInfo(); };
+  for (const id of ["r-al", "r-aru", "r-sw", "r-ilx", "r-ily", "r-irx", "r-iry"])
+    $(id).onchange = () => { $("r-preset").value = ""; renderPresetInfo(); };
+  $("r-ctrl").onchange = () => {
+    /* Changing families never inherits a DDR decoder from the old family. */
+    if (remap) remap.decoder = "";
+    populatePresets($("r-ctrl").value, remapQuery());
+  };
+  $("r-preset").onchange = () => {
+    const pr = selectedPresetObj();
+    if (pr) {
+      remapFill(buildPresetQuery(pr.spec));
+      if (remap) remap.decoder = decoderForPreset(pr);
+      $("rstatus").textContent = "Preset loaded — press Apply & Save (or Save) to activate";
+    }
+    renderPresetInfo();
+  };
+}
+
+async function openRemapper(slot, p) {
+  clearInterval(remapTimer);
+  remapTimer = 0;
+  buildRemapRows();
+  remap = { slot, pad: p, decoder: "", startupMenu: false, startupFamily: "", saving: false };
+  const current = remap;
+  renderStartupBanner();
+  remapOpener = document.activeElement;
+  $("rpanel").style.setProperty("--c", slotColour(slot));
+  $("rslot").textContent = "P" + slot;
+  $("rtitle").textContent = "Remap · " + (p.type || p.name || p.profile);
+  $("rsub").textContent = "Choose a Game Preset or customize the saved game map. Applying/saving exits temporary menu mode immediately. PS1/PS2 adapters always keep Controller wiring; profiles only remap it.";
+  $("rstatus").textContent = "";
+  let fam = detectControllerFamily(p);
+  $("r-ctrl").value = fam;
+  $("remapper").hidden = false;
+  document.body.style.overflow = "hidden";
+  let curQ = "", savedFamily = "", savedDecoder = null, startupMenu = false;
+  try {
+    const saved = await api("GET", "/api/remap?slot=" + slot);
+    if (remap !== current) return;
+    curQ = saved.map || "";
+    savedFamily = saved.family || "";
+    startupMenu = saved.startup_menu === true;
+    if (typeof saved.decoder === "string") savedDecoder = saved.decoder;
+  } catch (e) { curQ = ""; }
+  /* A saved manual family is more reliable than an ambiguous/silent probe.
+   * Unknown IDs from older hand-edited sidecars fall back to detection. */
+  if (savedFamily && GAME_PRESETS[savedFamily]) fam = savedFamily;
+  if (remap !== current) return;
+  remap.startupMenu = startupMenu;
+  remap.startupFamily = fam;
+  $("r-ctrl").value = fam;
+  renderStartupBanner();
+  remapFill(curQ);
+  populatePresets(fam, remapQuery());
+  /* Do not infer GC from an auto-matched dropdown row: Classic Controllers
+   * share the historical family label. Only saved metadata or an explicit
+   * preset choice below can enable that decoder. */
+  remap.decoder = savedDecoder === "gc" ? "gc" : "";
+  $("r-preset").focus();
+  remapTimer = setInterval(pollRemapper, 120);
+}
+
+function closeRemapper() {
+  clearInterval(remapTimer);
+  remapTimer = 0;
+  remap = null;
+  $("remapper").hidden = true;
+  document.body.style.overflow = "";
+  if (remapOpener && remapOpener.focus) remapOpener.focus();
+}
+
+async function pollRemapper() {
+  const current = remap;
+  if (!current || remapBusy) return;
+  remapBusy = true;
+  try {
+    const s = await api("GET", "/api/state");
+    if (remap !== current) return;
+    const p = (s.pads || []).find((x) => x.slot === current.slot);
+    const raw = p ? p.raw || [] : [];
+    for (let i = 0; i < REMAP_NAMES.length; i++) $("rrow-" + i).classList.toggle("now", raw.includes(REMAP_NAMES[i]));
+  } catch (e) {}
+  finally { remapBusy = false; }
+}
+
+async function saveCurrentRemap() {
+  const current = remap;
+  if (!current || current.saving) return;
+  const pr = selectedPresetObj();
+  const slot = current.slot, query = remapQuery(), family = $("r-ctrl").value;
+  const decoder = current.decoder || "";
+  const safeMenuIntent = pr && (pr.id === "ps2_sg_safe_menu" || pr.id === "wii_lp_safe_menu");
+  current.saving = true;
+  $("rstatus").textContent = "Saving…";
+  try {
+    await api("POST", "/api/remap?slot=" + slot + "&map=" + query +
+      "&family=" + encodeURIComponent(family) + "&decoder=" + encodeURIComponent(decoder) +
+      (safeMenuIntent ? "&safe_menu=1" : ""));
+    if (remap !== current) return;
+    current.startupMenu = false;
+    renderStartupBanner();
+    $("rstatus").textContent = safeMenuIntent
+      ? "Saved ✓ · Safe menu navigation is now the persistent profile"
+      : "Saved ✓ · " + (pr ? pr.name : "custom mapping") + " active now";
+  } catch (e) {
+    if (remap === current) $("rstatus").textContent = "Not saved (is the pad still connected?)";
+  } finally { current.saving = false; }
+}
+
+$("rclose").onclick = closeRemapper;
+$("rsave").onclick = saveCurrentRemap;
+$("rapplypreset").onclick = async () => {
+  const current = remap;
+  if (!current || current.saving) return;
+  const pr = selectedPresetObj();
+  if (!pr) {
+    $("rstatus").textContent = "Choose a preset from the Game preset dropdown first";
+    return;
+  }
+  remapFill(buildPresetQuery(pr.spec));
+  current.decoder = decoderForPreset(pr);
+  await saveCurrentRemap();
+};
+$("rreset").onclick = async () => {
+  const current = remap;
+  if (!current || current.saving ||
+      !confirm("Back to the default game mapping for this pad and leave temporary menu mode?")) return;
+  current.saving = true;
+  remapFill("");
+  current.decoder = "";
+  $("r-preset").value = "";
+  renderPresetInfo();
+  try {
+    await api("POST", "/api/remap?slot=" + current.slot + "&map=m=&family=&decoder=");
+    if (remap !== current) return;
+    current.startupMenu = false;
+    renderStartupBanner();
+    $("rstatus").textContent = "Default restored · saved remap active now";
+  } catch (e) {
+    if (remap === current) $("rstatus").textContent = "Not saved";
+  } finally { current.saving = false; }
+};
+$("remapper").addEventListener("click", (e) => { if (e.target === $("remapper")) closeRemapper(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && remap) closeRemapper(); });
+
+$("tclose").onclick = closeTester;
+$("treset").onclick = () => {
+  if (!test) return;
+  test.seen = {};
+  test.lo = { lx: 255, ly: 255, rx: 255, ry: 255 };
+  test.hi = { lx: 0, ly: 0, rx: 0, ry: 0, l2: 0, r2: 0 };
+};
+$("tester").addEventListener("click", (e) => { if (e.target === $("tester")) closeTester(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && test) closeTester(); });
+
+refresh();
+setInterval(refresh, 1000);
+</script>
+</body>
+</html>

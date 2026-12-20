@@ -1,0 +1,145 @@
+/*
+ * AnyACE-PS5-GH-DDR
+ * AnyACE-PS5-GH-DDR modifications: Copyright (C) 2026 radicalten
+ * Original AnyACE-PS5 and AnyPad-PS5 authors retain their respective credits.
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+/* Each connected Bluetooth pad becomes a virtual DualSense on the console,
+ * bound to the main user (the one in the foreground, who ran the jailbreak).
+ *
+ * The PS5 path:
+ *
+ *   0. The process gets system-service credentials (checked, read back).
+ *   1. libSceMbus is loaded before any scePad call (libScePad imports it).
+ *   2. scePadVirtualDeviceAddDevice({32, user 1, ...}, DualSense) creates an
+ *      MBus device. Its return value is a status, not a handle.
+ *   3. The kernel log announces the device:
+ *        SCE_MBUS_EVENT_DEVICE_ADDED [DeviceId:0x...][type:1][subType:22]...
+ *   4. sceMbusBindDeviceWithUserId(DeviceId, user) gives it to the user.
+ *   5. scePadVirtualDeviceInsertData(DeviceId & 0xffffffff, &ScePadData)
+ *      feeds it.
+ *
+ * Only a device identified without doubt is ever bound, fed or deleted:
+ * one DEVICE_ADDED line, and only one, between our AddDevice and a few
+ * seconds later. Anything else is logged and left alone.
+ */
+#ifndef PH_PS5_VPAD_H
+#define PH_PS5_VPAD_H
+
+#include "pad.h"
+
+#include <stddef.h>
+
+/* Pad slots: HOST_MAX_PADS Bluetooth ones, then GIP_MAX_PADS wired ones. */
+#define VPAD_MAX_SLOTS 8
+
+/* Raises this process's credentials (checked), loads MBus and libScePad.
+ * Returns 0 if any step fails; virtual pads then stay off. */
+int  vpad_init(void);
+
+/* Asks for a virtual pad for `slot`. It is created and identified by
+ * vpad_poll() without blocking the caller; vpad_live() says when it is. */
+int  vpad_add(int slot);
+void vpad_poll(long now);
+int  vpad_live(int slot);
+
+void vpad_update(int slot, const pad_state *st);
+
+/* What the slot's virtual pad is doing, for the page: "" (none), "creating",
+ * "ready", or why not ("no user signed in", "not identified", "refused"). */
+const char *vpad_status(int slot);
+
+/* Binds the slot's virtual pad to a user again (the menu's Retry button):
+ * on a pad the console did not take, tries now; on one that failed outright,
+ * removes it and makes it again. Returns 1 if bound now, 2 if being made
+ * again, 0 if there is nothing to retry. */
+int  vpad_rebind(int slot);
+
+/* An experiment, opted into from the menu: for `seconds`, keeps asking the
+ * system for the slot's "remote setting" (the undocumented call Remote Play
+ * is thought to use to learn what a game asks of a remote pad: rumble,
+ * lights) and logs what comes back. Returns 0 if the call is not on this
+ * firmware or the slot has no live virtual pad. */
+int  vpad_probe_start(int slot, int seconds);
+/* What the probe found so far, for the page: "" when never run. */
+const char *vpad_probe_status(int slot);
+
+/* Removes the slot's virtual pad and makes it again (after the user it is
+ * given to was changed). Returns 1 if there was one. */
+int  vpad_reassign(int slot);
+
+/* The console's signed-in users, for the page. Returns how many. */
+typedef struct { int32_t id; char name[32]; int initial; } vpad_user;
+int  vpad_users(vpad_user *out, int max);
+
+/* Player 1 / Player 2 role swap.
+ *
+ * On PS5, Player 1 is the initial user's first controller and Player 2 is
+ * the second signed-in user's controller. vpad_make_p1() moves the physical
+ * DualSense(s) to the second user (via sceMbusBindDeviceWithUserId, or
+ * sceMbusDisconnectDevice if allow_evict is set and only one user is signed
+ * in) and binds `slot`'s virtual pad to the initial user so games see it as
+ * Player 1. vpad_restore_p1() reverses the swap. */
+enum {
+    VPAD_P1_ERR = 0,
+    VPAD_P1_OK = 1,
+    VPAD_P1_NEED_USER2 = -2,
+};
+
+typedef struct {
+    uint64_t device;
+    int32_t  user;
+} vpad_cim_entry;
+
+/* Pure parser for the LoginMgr [CIM] controller table in the kernel log:
+ * finds the newest "[CIM]  Pad" table and extracts non-virtual controller
+ * rows (skipping anything in `ours`). Returns how many entries were written. */
+int  vpad_cim_parse(const char *klog, const uint64_t *ours, int n_ours,
+                    vpad_cim_entry *out, int max);
+
+int  vpad_make_p1(int slot, int allow_evict, char *msg, size_t msg_max);
+int  vpad_restore_p1(char *msg, size_t msg_max);
+int  vpad_p1_slot(void);                /* 0-based slot made Player 1, or -1 */
+int32_t vpad_slot_user(int slot);       /* bound user id for `slot`, or -1 */
+int  vpad_slot_is_p1(int slot);         /* 1 if `slot` is currently bound to initial user (P1) */
+void vpad_note_physical_dev(uint64_t dev); /* record a known physical DualSense id (also used by tests) */
+
+/* Holds PS on the virtual pad for `ms` milliseconds (the menu's PS button).
+ * 0 if the slot has no live virtual pad. */
+int  vpad_press_ps(int slot, int ms);
+void vpad_remove(int slot);
+
+/* The user's own DualSense, read only. Returns 0 if it cannot be read;
+ * vpad_physical_error() then says why (a libScePad error, or 0xFFFF0001 not
+ * ready, 0xFFFF0002 no pad connected, 0xFFFF0003 the system has the input, 0xFFFF0004
+ * nobody is signed in; 0x809B0081 the user chosen is not signed in). */
+int     vpad_read_physical(uint32_t *buttons);
+int32_t vpad_physical_error(void);
+void    vpad_close_physical(void);      /* closes the pad AnyACE-PS5-GH-DDR opened, if it did */
+
+/* Gives the process its original credentials back, and raises them again.
+ * They are raised for virtual pads and put back, if the Bluetooth controller
+ * turns out not to answer while they are raised. Both check what they did. */
+int  vpad_creds_restore(void);
+int  vpad_creds_raise(void);
+
+void notify(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+
+/* Which signed-in user gets the pads (see ps5_vpad.c); `want` is NULL, "other"
+ * or a hexadecimal user id. -1 if nobody is signed in. */
+int32_t vpad_choose_user(const int32_t login[4], int32_t init, int32_t fore, const char *want);
+
+#endif
