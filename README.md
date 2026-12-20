@@ -2,10 +2,10 @@
 
 **AnyACE-PS5-GH-DDR** is a PS5 payload for using Guitar Hero and Dance Dance Revolution controllers through supported Raphnet adapters on a jailbroken PS5. This edition includes Guitar Hero and Konami DDR profiles, per-pad remapping, and temporary safe-menu navigation for supported guitars.
 
-AnyACE-PS5-GH-DDR features: <br>
+AnyACE-PS5-GH-DDR features: <br />
 Guitar Hero and Konami DDR profiles, per-pad remapping, and temporary safe-menu navigation for supported guitars.
 
-Limitations:
+Limitations: <br />
 Only GH1 PS2 currently works with frets and strumming. 
 GH2+ on PS2 requires tap to strum 
 Requires switching users, ports, and profiles. 
