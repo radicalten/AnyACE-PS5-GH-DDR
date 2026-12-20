@@ -1,6 +1,6 @@
 # AnyACE-PS5-GH-DDR
 
-**AnyACE-PS5-GH-DDR** is a PS5 payload for using Guitar Hero and Dance Dance Revolution controllers through supported Raphnet adapters on PS5. This version includes Guitar Hero and DDR profiles, per-pad remapping, and temporary safe-menu navigation for supported guitars.
+**AnyACE-PS5-GH-DDR** is a PS5 payload for using Guitar Hero and Dance Dance Revolution controllers through supported Raphnet adapters. This version includes Guitar Hero and DDR profiles, per-pad remapping, and temporary safe-menu navigation for controllers with raphnet adapters.
 
 AnyACE-PS5-GH-DDR features: <br />
 Guitar Hero and Konami DDR profiles, per-pad remapping, and temporary safe-menu navigation for supported controllers with raphnet adapters.
